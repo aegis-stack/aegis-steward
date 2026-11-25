@@ -280,13 +280,13 @@
     },
     {
       "kind": "repeated_statement",
-      "label": "SELECT ... FROM document WHERE document.deleted_at IS NULL AND (document.id NOT IN (SELECT document.supersedes_id FROM document WHERE document.supersedes_id IS NOT NULL AND document.deleted_at IS NULL))",
+      "label": "SELECT ... FROM document WHERE document.deleted_at IS NULL AND (EXISTS (SELECT * FROM document_tag WHERE document_tag.document_id = document.id AND document_tag.label = :label_1)) AND NOT (EXISTS (SELECT * FROM document AS document_1 WHERE document_1.supersedes_id = document.id AND document_1.deleted_at IS NULL))",
       "file": "app/services/documents/queries.py",
       "function": "documents_page"
     },
     {
       "kind": "repeated_statement",
-      "label": "SELECT ... FROM document WHERE document.deleted_at IS NULL AND (document.id NOT IN (SELECT document.supersedes_id FROM document WHERE document.supersedes_id IS NOT NULL AND document.deleted_at IS NULL)) ORDER BY document.created_at DESC, document.id DESC LIMIT :param_1 OFFSET :param_2",
+      "label": "SELECT ... FROM document WHERE document.deleted_at IS NULL AND (EXISTS (SELECT * FROM document_tag WHERE document_tag.document_id = document.id AND document_tag.label = :label_1)) AND NOT (EXISTS (SELECT * FROM document AS document_1 WHERE document_1.supersedes_id = document.id AND document_1.deleted_at IS NULL)) ORDER BY document.created_at DESC, document.id DESC LIMIT :param_1 OFFSET :param_2",
       "file": "app/services/documents/queries.py",
       "function": "documents_page"
     },
@@ -2062,13 +2062,13 @@
     },
     {
       "kind": "repeated_statement",
-      "label": "SELECT ... FROM document WHERE document.deleted_at IS NULL AND document.id IN (SELECT document_tag.document_id FROM document_tag WHERE document_tag.label = :label_1) AND (document.id NOT IN (SELECT document.supersedes_id FROM document WHERE document.supersedes_id IS NOT NULL AND document.deleted_at IS NULL))",
+      "label": "SELECT ... FROM document WHERE document.deleted_at IS NULL AND NOT (EXISTS (SELECT * FROM document AS document_1 WHERE document_1.supersedes_id = document.id AND document_1.deleted_at IS NULL))",
       "file": "app/services/documents/queries.py",
       "function": "documents_page"
     },
     {
       "kind": "repeated_statement",
-      "label": "SELECT ... FROM document WHERE document.deleted_at IS NULL AND document.id IN (SELECT document_tag.document_id FROM document_tag WHERE document_tag.label = :label_1) AND (document.id NOT IN (SELECT document.supersedes_id FROM document WHERE document.supersedes_id IS NOT NULL AND document.deleted_at IS NULL)) ORDER BY document.created_at DESC, document.id DESC LIMIT :param_1 OFFSET :param_2",
+      "label": "SELECT ... FROM document WHERE document.deleted_at IS NULL AND NOT (EXISTS (SELECT * FROM document AS document_1 WHERE document_1.supersedes_id = document.id AND document_1.deleted_at IS NULL)) ORDER BY document.created_at DESC, document.id DESC LIMIT :param_1 OFFSET :param_2",
       "file": "app/services/documents/queries.py",
       "function": "documents_page"
     },

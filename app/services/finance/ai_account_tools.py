@@ -39,6 +39,7 @@ from app.services.finance.domains.planning.goals import goal_metadata
 from app.services.finance.domains.planning.recurring.upcoming import (
     scheduled_by_account,
 )
+from app.services.finance.schemas.agent_tools import Account, Accounts, Holding
 
 
 async def _named(
@@ -57,7 +58,7 @@ async def _named(
     )
 
 
-async def accounts(whose: str = "ours") -> dict[str, Any]:
+async def accounts(whose: str = "ours") -> Accounts:
     """The full balance sheet: every account with its balance and role.
 
     Args:
@@ -97,6 +98,18 @@ async def accounts(whose: str = "ours") -> dict[str, Any]:
     (signed - inflows positive, bills negative), from the same recurring
     streams the briefing's EXPECTED section reads. Use it to check that
     a plan survives every touched account's near-term debits.
+
+    Beside the list: 'net_worth_cents', and the 'assets_cents' and
+    'liabilities_cents' (negative) it is made of, summed over exactly the
+    accounts that count. "What's my net worth?" is ONE script:
+
+        sheet = await accounts()
+        print(sheet["net_worth_usd"], sheet["assets_usd"], sheet["liabilities_usd"])
+        for a in sheet["accounts"]:
+            if a["counts_in_net_worth"]:
+                print(a["name"], a["balance_usd"])
+
+    and the answer is in what it prints: never add up the balances yourself.
     """
     async with get_async_session() as session:
         account_rows, _count = await accounts_page(
@@ -173,7 +186,7 @@ async def accounts(whose: str = "ours") -> dict[str, Any]:
             )
         )
 
-    holdings_by_account: dict[int, list[dict[str, Any]]] = {}
+    holdings_by_account: dict[int, list[Holding]] = {}
     for holding, security, market_value_cents in holdings:
         holdings_by_account.setdefault(holding.account_id, []).append(
             {
@@ -184,9 +197,9 @@ async def accounts(whose: str = "ours") -> dict[str, Any]:
             }
         )
 
-    out: list[dict[str, Any]] = []
+    out: list[Account] = []
     for account in account_rows:
-        entry: dict[str, Any] = {
+        entry: Account = {
             "id": account.id,
             "name": account.name,
             "account_type": account.account_type,
@@ -304,7 +317,13 @@ async def accounts(whose: str = "ours") -> dict[str, Any]:
                 "ytd_principal_paid_cents": detail.ytd_principal_paid,
             }
         out.append(entry)
-    return {"accounts": out}
+    counted = [e["balance_cents"] for e in out if e["counts_in_net_worth"]]
+    return {
+        "accounts": out,
+        "net_worth_cents": sum(counted),
+        "assets_cents": sum(c for c in counted if c > 0),
+        "liabilities_cents": sum(c for c in counted if c < 0),
+    }
 
 
 register_tool(

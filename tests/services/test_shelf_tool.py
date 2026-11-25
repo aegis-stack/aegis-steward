@@ -33,8 +33,9 @@ class TestTheShelf:
         await _doc(async_db_session, "Doe J Request.pdf")
         await _doc(async_db_session, "NYSLRS Monthly Statement.pdf")
 
-        found = await shelf(async_db_session, q="request")
+        found, total = await shelf(async_db_session, q="request")
         assert [d["title"] for d in found] == ["Doe J Request.pdf"]
+        assert total == 1
 
     @pytest.mark.asyncio
     async def test_the_search_does_not_care_about_case(
@@ -43,7 +44,8 @@ class TestTheShelf:
         from app.services.documents.domains.shelf import shelf
 
         await _doc(async_db_session, "Doe J Request.pdf")
-        assert await shelf(async_db_session, q="DOE")
+        found, _ = await shelf(async_db_session, q="DOE")
+        assert found
 
     @pytest.mark.asyncio
     async def test_it_can_show_only_what_nobody_has_attributed(
@@ -60,8 +62,9 @@ class TestTheShelf:
         async_db_session.add(DocumentTag(document_id=tagged.id, label=party_tag(7)))
         await async_db_session.flush()
 
-        titles = [d["title"] for d in await shelf(async_db_session, unattributed=True)]
-        assert titles == ["Nobody Owns This.pdf"]
+        found, total = await shelf(async_db_session, unattributed=True)
+        assert [d["title"] for d in found] == ["Nobody Owns This.pdf"]
+        assert total == 1
 
     @pytest.mark.asyncio
     async def test_a_row_says_who_it_is_from(
@@ -82,7 +85,7 @@ class TestTheShelf:
         )
         await async_db_session.flush()
 
-        row = (await shelf(async_db_session, q="request"))[0]
+        row = (await shelf(async_db_session, q="request"))[0][0]
         assert row["from"] == [{"party_id": sender.id, "name": "Example Testcase"}]
         assert row["kind"] == "letter"
         assert row["id"] == document.id
@@ -93,4 +96,23 @@ class TestTheShelf:
     ) -> None:
         from app.services.documents.domains.shelf import shelf
 
-        assert await shelf(async_db_session, q="nothing here") == []
+        assert await shelf(async_db_session, q="nothing here") == ([], 0)
+
+    @pytest.mark.asyncio
+    @pytest.mark.queryspy(allow_n_plus_one=True)  # two searches, one after the other
+    async def test_a_search_reaches_past_the_newest_page_and_says_how_many(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        """Narrowed after the newest 40 were cut, the oldest letter was
+        never found, and nothing said the list stopped short (2026-11-29:
+        she listed 40, then asked again kind by kind)."""
+        from app.services.documents.domains.shelf import SHELF_PAGE, shelf
+
+        await _doc(async_db_session, "County Letter.pdf")
+        for n in range(SHELF_PAGE):
+            await _doc(async_db_session, f"Check {n}.pdf")
+
+        found, total = await shelf(async_db_session, q="county")
+        assert [d["title"] for d in found] == ["County Letter.pdf"]
+        everything, total = await shelf(async_db_session)
+        assert (len(everything), total) == (SHELF_PAGE, SHELF_PAGE + 1)

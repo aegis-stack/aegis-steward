@@ -144,6 +144,29 @@ async def all_categories(
     return list((await db.exec(query)).all())
 
 
+async def category_named(
+    db: AsyncSession, name: str
+) -> tuple[FinanceCategory | None, list[str]]:
+    """The live category ``name`` means, the way a person says one: its
+    whole name ("Food & Dining:Groceries") or its last part ("groceries"),
+    either case, or the one name that holds it ("eating out" for "Eating
+    Out / Delivery": she guessed names for four runs, 2026-11-28). None
+    when that picks no single one, with the names that hold ``name``."""
+    wanted = name.strip().casefold()
+    rows = (
+        await db.exec(
+            select(FinanceCategory).where(FinanceCategory.is_archived == False)  # noqa: E712
+        )
+    ).all()
+    picked = [r for r in rows if r.name.casefold() == wanted] or [
+        r for r in rows if r.name.rsplit(":", 1)[-1].casefold() == wanted
+    ]
+    holding = [r for r in rows if wanted in r.name.casefold()]
+    if len(picked) == 1 or (not picked and len(holding) == 1):
+        return (picked or holding)[0], []
+    return None, sorted(r.name for r in holding)
+
+
 async def category_usage_rows(
     db: AsyncSession,
     *,

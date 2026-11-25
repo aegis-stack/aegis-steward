@@ -15,7 +15,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.core.db import get_async_session
 from app.core.log import logger
 from app.services.ai.domains.chat import queries
-from app.services.ai.domains.chat.agent_loader import invalidate_agent_cache
+from app.services.ai.domains.chat.agent_loader import invalidate_agent_cache, runs_on
 from app.services.ai.models.agents import Agent, AgentPromptChange
 
 
@@ -34,7 +34,7 @@ EDITABLE_FIELDS = frozenset(
         "name",
         "description",
         "category",
-        "model_id",
+        "deployment_id",
         "temperature",
         "max_tokens",
         "system_prompt",
@@ -44,8 +44,8 @@ EDITABLE_FIELDS = frozenset(
 )
 
 
-# Editable fields whose columns reject NULL; description/category/model_id
-# stay nullable (model_id None = follow the active default).
+# Editable fields whose columns reject NULL; description/category/deployment_id
+# stay nullable (deployment_id None = follow the active default).
 _NON_NULLABLE_FIELDS = frozenset(
     {"name", "temperature", "max_tokens", "system_prompt", "is_active", "code_mode"}
 )
@@ -164,12 +164,17 @@ async def set_agent_active(
 
 def serialize_agent(agent: Agent) -> dict[str, Any]:
     """API/UI shape for one agent row."""
+    model_id, provider = runs_on(agent)
     return {
         "slug": agent.slug,
         "name": agent.name,
         "description": agent.description,
         "category": agent.category,
-        "model_id": agent.model_id,
+        # What it runs on: the deployment, and its model and provider read
+        # off it (None, None: the active model).
+        "deployment_id": agent.deployment_id,
+        "model_id": model_id,
+        "provider": provider,
         "temperature": agent.temperature,
         "max_tokens": agent.max_tokens,
         "system_prompt": agent.system_prompt,

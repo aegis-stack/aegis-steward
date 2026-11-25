@@ -34,7 +34,9 @@ AGENT: dict[str, Any] = {
     "name": "Illiana",
     "description": "The finance analyst",
     "category": "finance",
+    "deployment_id": 11,
     "model_id": "claude-haiku-4-5-20251001",
+    "provider": "anthropic",
     "temperature": 0.3,
     "max_tokens": 2000,
     "system_prompt": "You are careful with money.",
@@ -56,7 +58,9 @@ def client(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             | {
                 "slug": "helper",
                 "name": "Helper",
+                "deployment_id": None,
                 "model_id": None,
+                "provider": None,
                 "is_active": False,
                 "tools": [],
             },
@@ -76,7 +80,9 @@ def _get(client: TestClient, section: str, query: str = "") -> str:
 def test_agents_list_each_definition(client: TestClient) -> None:
     rows = select(_get(client, "agents"), "#ai-agents tbody tr")
     first = text(rows[0])
-    assert "Illiana" in first and "finance" in first and "claude-haiku" in first
+    assert "Illiana" in first and "finance" in first
+    # What it runs on: the deployment's model and the provider serving it.
+    assert "claude-haiku-4-5-20251001 · anthropic" in first
     assert "Active" in first
     assert "Default" in text(rows[1]) and "Off" in text(rows[1])
 
@@ -112,27 +118,39 @@ CATALOG = [
         "model_id": "claude-haiku-4-5-20251001",
         "title": "Anthropic: Claude Haiku 4.5",
         "vendor": "Anthropic",
+        "deployment_id": 11,
     },
-    {"model_id": "qwen3:4b", "title": "qwen3:4b", "vendor": "Ollama"},
+    {
+        "model_id": "qwen3:4b",
+        "title": "qwen3:4b",
+        "vendor": "Ollama",
+        "deployment_id": 12,
+    },
 ]
 
 
 @pytest.mark.parametrize(
-    ("model_id", "listed"),
-    [("claude-haiku-4-5-20251001", True), ("retired-model-1", False), (None, True)],
+    ("deployment_id", "model_id", "listed"),
+    [
+        (11, "claude-haiku-4-5-20251001", True),
+        (99, "retired-model-1", False),
+        (None, None, True),
+    ],
 )
 def test_the_model_is_picked_from_the_models_this_install_can_call(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
+    deployment_id: int | None,
     model_id: str | None,
     listed: bool,
 ) -> None:
-    """Grouped by vendor, blank for the active model; a model the catalog no
+    """Each model's deployment, grouped by vendor (its id the value, so the
+    provider comes with it), blank for the active model; one the catalog no
     longer lists stays chosen, so saving does not quietly drop it."""
     from app.components.web_frontend import chat_models
 
     async def one_agent(db: Any, slug: str) -> dict[str, Any] | None:
-        return AGENT | {"model_id": model_id}
+        return AGENT | {"deployment_id": deployment_id, "model_id": model_id}
 
     async def catalog(mode: str = "chat") -> list[dict[str, Any]]:
         return CATALOG
@@ -140,12 +158,12 @@ def test_the_model_is_picked_from_the_models_this_install_can_call(
     monkeypatch.setattr(overseer_ai_agents, "agent_row", one_agent)
     monkeypatch.setattr(chat_models, "catalog", catalog)
     form = one(client.get(f"{PARTIALS}/agents/illiana/drawer").text, "form[data-agent]")
-    picker = one(form, "select[name=model_id]")
+    picker = one(form, "select[name=deployment_id]")
     assert text(select(picker, "option")[0]) == "The active model"
     groups = [g.get("label") for g in select(picker, "optgroup")]
     assert {"Anthropic", "Ollama"} <= set(groups)
     chosen = one(picker, "option[selected]")
-    assert chosen.get("value") == (model_id or "")
+    assert chosen.get("value") == str(deployment_id or "")
     if not listed:
         assert "retired-model-1" in text(chosen)
 
@@ -192,7 +210,7 @@ def test_saving_an_agent_sends_only_its_fields(
             "name": "Illiana",
             "description": "",
             "category": "finance",
-            "model_id": "",
+            "deployment_id": "",
             "temperature": "0.5",
             "max_tokens": "",
             "system_prompt": "Be brief.",
@@ -202,7 +220,7 @@ def test_saving_an_agent_sends_only_its_fields(
     assert response.status_code == 200, response.text
     slug, changes = sent[0]
     assert slug == "illiana" and changes["temperature"] == 0.5
-    assert changes["model_id"] is None and changes["max_tokens"] is None
+    assert changes["deployment_id"] is None and changes["max_tokens"] is None
     assert changes["is_active"] is False  # an unticked box is off
     assert changes["code_mode"] is True
     assert triggers(response)["toast"]["tone"] == "ok"

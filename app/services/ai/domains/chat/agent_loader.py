@@ -38,6 +38,7 @@ from app.services.ai.domains.chat.prompts import get_default_system_prompt
 from app.services.ai.domains.chat.tools import resolve_tools
 from app.services.ai.domains.spend.recording import chat_action, record_usage
 from app.services.ai.models.agents import Agent
+from app.services.ai.models.providers import AIProvider
 
 DEFAULT_AGENT_SLUG = "assistant"
 
@@ -56,6 +57,8 @@ class AgentConfig:
 
     ``model_id`` of ``None`` means "use the service's active model", so
     the default agent tracks the project's configured provider/model.
+    ``provider`` serves ``model_id`` (its deployment's org): None runs it
+    on the active provider.
     """
 
     slug: str
@@ -70,6 +73,7 @@ class AgentConfig:
     code_mode: bool = False
     # The agent this one extends (``_to_config``), None for most.
     extends: str | None = None
+    provider: str | None = None
 
     def led_by(self, instructions: str | None) -> AgentConfig:
         """This agent with ``instructions`` (a caller's manners for the
@@ -145,6 +149,20 @@ def invalidate_agent_cache(slug: str | None = None) -> None:
         del _cache[cached]
 
 
+def runs_on(row: Agent) -> tuple[str | None, str | None]:
+    """The model ``row`` runs on and the provider serving it (its
+    deployment, loaded with the row), or ``(None, None)``: the active
+    model. A deployment whose org names no provider runs on the active
+    one, as a bare model name did."""
+    deployment = row.deployment
+    if deployment is None:
+        return None, None
+    provider = AIProvider.from_name(deployment.org.slug) or AIProvider.from_name(
+        deployment.org.name
+    )
+    return deployment.llm.model_id, provider.value if provider else None
+
+
 def _tool_names(row: Agent) -> tuple[str, ...]:
     return tuple(t.name for t in row.tools if t.is_active)
 
@@ -157,6 +175,7 @@ def _to_config(row: Agent, parent: Agent | None = None) -> AgentConfig:
     sampling and code mode are always the row's own. Only the parent's own
     row is read, so inheritance is one level deep."""
     base = parent or row
+    model_id, provider = runs_on(row)
     return AgentConfig(
         slug=row.slug,
         name=row.name,
@@ -165,7 +184,8 @@ def _to_config(row: Agent, parent: Agent | None = None) -> AgentConfig:
             if parent
             else row.system_prompt
         ),
-        model_id=row.model_id,
+        model_id=model_id,
+        provider=provider,
         temperature=row.temperature,
         max_tokens=row.max_tokens,
         tool_names=_tool_names(row) or _tool_names(base),

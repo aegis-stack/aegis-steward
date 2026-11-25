@@ -51,7 +51,7 @@ class TestAgentSeed:
         assert agent.is_active
         assert agent.system_prompt == get_default_system_prompt()
         # None = "use the service's active model".
-        assert agent.model_id is None
+        assert agent.deployment_id is None
 
     def test_seeds_the_sentiment_agent(self, session: Session) -> None:
         """Its own row, so the batch scorer's model is picked in Agents: the
@@ -61,7 +61,7 @@ class TestAgentSeed:
             select(Agent).where(Agent.slug == SENTIMENT_AGENT_SLUG)
         ).one()
         assert agent.system_prompt == SENTIMENT_SYSTEM_PROMPT
-        assert agent.model_id is None and agent.is_active
+        assert agent.deployment_id is None and agent.is_active
 
     def test_seeds_the_pull_request_reviewer(self, session: Session) -> None:
         """Illiana reviewing (``patterns review``): her persona and the

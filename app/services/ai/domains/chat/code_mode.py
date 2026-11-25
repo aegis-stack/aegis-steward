@@ -66,6 +66,13 @@ oversized output gets truncated.
 - The first script's output must be enough to answer: print beside the \
 result whatever you would check next (a read's `total` or `note`, a row \
 count), never confirm it in a second run.
+- Asked about one thing (an account, a card, a payee), read every tool \
+that knows it in that first script - its account, its bills, its \
+transactions - not one tool a run. A later run never fetches again what \
+an earlier one fetched: its variables are still set.
+- A total a tool returns (net worth, a month's spending) is the answer. \
+Never recompute it or adjust it in another run with a figure from memory \
+or the conversation; say that figure beside it instead.
 - If `draw_card` is among your functions, end that same script with it \
 (its description shows how): never skip it, never draw in a later run."""
 

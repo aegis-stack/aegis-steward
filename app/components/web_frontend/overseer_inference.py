@@ -144,14 +144,17 @@ def _overview(server: InferenceServerStatus, base_url: str) -> dict[str, Any]:
     }
 
 
-def _state(name: str, warm: dict[str, float]) -> dict[str, str]:
+def _state(
+    name: str, warm: dict[str, float], warming: dict[str, str] | None = None
+) -> dict[str, str]:
     if name in _moving:
         return status_cell(IN_FLIGHT[_moving[name]], "accent")
     if name in _failed:
         return status_cell(FAILED[_failed[name]], "error")
     if name in warm:
         gb = warm[name]  # 0 where the engine does not report its VRAM
-        return status_cell(f"Loaded, {gb:.1f} GB" if gb else "Loaded", "ok")
+        loaded = f"Loaded, {gb:.1f} GB" if gb else "Loaded"
+        return status_cell(loaded, "ok", (warming or {}).get(name))
     return status_cell("Idle", "muted")
 
 
@@ -163,7 +166,10 @@ def _settle_failures(warm: dict[str, float]) -> None:
             del _failed[name]
 
 
-def model_rows(server: InferenceServerStatus) -> list[dict[str, Any]]:
+def model_rows(
+    server: InferenceServerStatus, warming: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """``warming``: a loaded model's warm-up read, by name (``_warming``)."""
     warm = {m.name: m.size_vram_gb for m in server.running_models}
     _settle_failures(warm)
     return [
@@ -183,7 +189,7 @@ def model_rows(server: InferenceServerStatus) -> list[dict[str, Any]]:
             or "-",
             "size": f"{m.size_gb:.1f} GB" if m.size else "-",
             "modified": format_relative_time(m.modified_at),
-            "state": _state(m.name, warm),
+            "state": _state(m.name, warm, warming),
             "loaded": m.name in warm,
             "moving": m.name in _moving,
         }
@@ -206,13 +212,24 @@ def _reach(server: InferenceServerStatus, base_url: str) -> dict[str, Any]:
     }
 
 
+async def _warming(server: InferenceServerStatus) -> dict[str, str]:
+    """Each loaded model's warm-up read, while the chat's warm-up reads it
+    (``ai.warming``, said by the worker); none without the AI service."""
+    if not discovery.present("app.services.ai"):
+        return {}
+    from app.services.ai.service import warming, warming_label
+
+    said = {m.name: warming_label(await warming(m.name)) for m in server.running_models}
+    return {name: label for name, label in said.items() if label}
+
+
 async def models_view() -> dict[str, Any]:
     """The Models table's context: the server as it is now, plus what this
     process has in flight."""
     server, base_url = await _read_server()
     return _reach(server, base_url) | {
         "partials": PARTIALS,
-        "models": model_rows(server),
+        "models": model_rows(server, await _warming(server)),
         "can_move": server.can_load_unload,
         "models_events": MODELS_EVENTS,
         "models_event": MODELS_EVENT,

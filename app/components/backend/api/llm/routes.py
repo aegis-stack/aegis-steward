@@ -93,6 +93,8 @@ class ModelResponse(BaseModel):
     mode: str = "chat"
     # Whether its deployment calls tools (LLMDeployment); None where none says.
     function_calling: bool | None = None
+    # That deployment: what an agent is set to run on (``agent.deployment_id``).
+    deployment_id: int | None = None
 
 
 class CurrentConfigResponse(BaseModel):

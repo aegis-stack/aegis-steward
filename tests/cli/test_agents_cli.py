@@ -11,6 +11,7 @@ from app.services.ai.models.agents import (
     ContextModule,
     Tool,
 )
+from app.services.ai.models.llm import LargeLanguageModel, LLMDeployment, LLMOrg
 from tests._cli import invoke
 
 
@@ -33,7 +34,13 @@ class TestAgentsList:
 
     @patch("app.cli.agents._load_agents")
     def test_lists_seeded_agents(self, mock_load) -> None:
-        support = _agent(slug="support", name="Support", model_id="gpt-4o")
+        support = _agent(slug="support", name="Support")
+        # What it runs on: a deployment, the model and the org serving it.
+        support.deployment = LLMDeployment(llm_id=1, org_id=1)
+        support.deployment.llm = LargeLanguageModel(
+            model_id="gpt-4o", title="GPT-4o", context_window=1
+        )
+        support.deployment.org = LLMOrg(slug="openai", name="openai")
         support.tools = [Tool(name="lookup")]
         assistant = _agent()
         assistant.tools = []
@@ -44,7 +51,7 @@ class TestAgentsList:
         assert result.exit_code == 0
         assert "assistant" in result.output
         assert "support" in result.output
-        assert "gpt-4o" in result.output
+        assert "gpt-4o · openai" in result.output
 
     @patch("app.cli.agents._load_agents")
     def test_empty_registry(self, mock_load) -> None:

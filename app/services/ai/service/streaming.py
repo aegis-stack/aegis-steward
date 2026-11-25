@@ -322,7 +322,7 @@ class StreamingMixin(ChatMixin):
 
             # The model that answered: an agent's pin, else the global. It
             # is what the turn is priced at and what the message reports.
-            answered_by = agent_config.model_id or current.model
+            answered_by = current.for_agent(agent_config).model
             # One price lookup: the ledger row's cost is the message's.
             cost = await self._record_usage(
                 chat_action(agent_config.slug),

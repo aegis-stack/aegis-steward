@@ -29,6 +29,7 @@ from app.services.ai.domains.chat.sentiment import (
     SENTIMENT_SYSTEM_PROMPT,
     SENTIMENT_TEMPERATURE,
 )
+from app.services.ai.domains.chat.summary import SUMMARIZER, SUMMARY_PROMPT
 from app.services.ai.models.agents import Agent, ContextModule, Tool
 from app.services.system.pattern_review import REVIEWER, reviewer_prompt
 
@@ -146,7 +147,7 @@ def default_agent_definition() -> dict[str, Any]:
         "name": config.name,
         "description": "Default conversational agent",
         "category": "general",
-        "model_id": config.model_id,
+        "deployment_id": None,
         "system_prompt": config.system_prompt,
         "temperature": config.temperature,
         "max_tokens": config.max_tokens,
@@ -166,10 +167,30 @@ def sentiment_agent_definition() -> dict[str, Any]:
         "name": "Sentiment",
         "description": "Scores finished conversations (the sentiment job)",
         "category": "analysis",
-        "model_id": None,
+        "deployment_id": None,
         "system_prompt": SENTIMENT_SYSTEM_PROMPT,
         "temperature": SENTIMENT_TEMPERATURE,
         "max_tokens": SENTIMENT_MAX_TOKENS,
+        "context_modules": [],
+        "knowledge_base_ids": [],
+        "code_mode": False,
+    }
+
+
+def summarizer_agent_definition() -> dict[str, Any]:
+    """The seed row for the conversation summarizer (``summary.fold``):
+    the active model until someone points it elsewhere - a background call
+    on a local model shares the chat's context, so a hosted one spares it
+    (aegis-stack #2209) - and no memory, knowledge or code of the chat's."""
+    return default_agent_definition() | {
+        "slug": SUMMARIZER,
+        "name": "Summarizer",
+        "description": "Folds a long conversation's older turns into its summary",
+        "category": "analysis",
+        "deployment_id": None,
+        "system_prompt": SUMMARY_PROMPT,
+        "temperature": 0.2,
+        "max_tokens": 1000,
         "context_modules": [],
         "knowledge_base_ids": [],
         "code_mode": False,
@@ -185,7 +206,7 @@ def reviewer_agent_definition() -> dict[str, Any]:
         "name": "Illiana, reviewing",
         "description": "Writes a pull request's review from its new findings",
         "category": "analysis",
-        "model_id": None,
+        "deployment_id": None,
         "system_prompt": reviewer_prompt(default_agent_config().system_prompt),
         "max_tokens": 8000,
         "context_modules": [],
@@ -199,6 +220,7 @@ def built_in_agents() -> list[dict[str, Any]]:
     return [
         default_agent_definition(),
         sentiment_agent_definition(),
+        summarizer_agent_definition(),
         reviewer_agent_definition(),
     ]
 

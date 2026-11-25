@@ -15,6 +15,7 @@ from app.services.ai.domains.chat.agent_loader import (
     resolve_agent,
 )
 from app.services.ai.models import Agent, AgentTool, Tool
+from tests._deployments import add_deployment
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +64,19 @@ class TestResolveFromDb:
             temperature=0.2,
             max_tokens=512,
         )
+
+    async def test_an_agent_on_a_deployment_runs_on_its_model_and_provider(
+        self, session: AsyncSession
+    ) -> None:
+        """The chat on a local model, a background agent on a hosted one:
+        a bare model name ran on whichever provider was active."""
+        await _add_agent(
+            session, deployment_id=await add_deployment(session, "gpt-6-luna", "openai")
+        )
+
+        config = await resolve_agent("support", session=session)
+
+        assert (config.model_id, config.provider) == ("gpt-6-luna", "openai")
 
     async def test_code_mode_flag_survives_resolution(
         self, session: AsyncSession
@@ -292,7 +306,7 @@ class TestExtends:
             "slug": "writer-voice",
             "system_prompt": "Answer aloud, briefly.",
             "extends": "writer",
-            "model_id": "small-model",
+            "deployment_id": await add_deployment(session, "small-model", "ollama"),
             "temperature": 0.3,
             "max_tokens": 400,
         }
@@ -318,7 +332,7 @@ class TestExtends:
     ) -> None:
         await self._family(session, code_mode=False)
         config = await resolve_agent("writer-voice", session=session)
-        assert config.model_id == "small-model"
+        assert (config.model_id, config.provider) == ("small-model", "ollama")
         assert (config.temperature, config.max_tokens) == (0.3, 400)
         assert config.code_mode is False
         assert config.slug == "writer-voice"

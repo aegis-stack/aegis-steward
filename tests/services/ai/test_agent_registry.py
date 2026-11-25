@@ -16,6 +16,7 @@ from app.services.ai.domains.chat.agent_registry import (
     update_agent,
 )
 from app.services.ai.models.agents import Agent, AgentTool, Tool
+from tests._deployments import add_deployment
 
 
 @pytest.fixture
@@ -127,14 +128,35 @@ class TestUpdateAgent:
             with pytest.raises(InvalidAgentUpdateError):
                 await update_agent("assistant", {field: None}, session=session)
 
-    async def test_null_model_id_means_active_default(
+    async def test_no_deployment_means_the_active_default(
         self, session: AsyncSession
     ) -> None:
-        await _add_agent(session, "assistant", model_id="gpt-x")
+        on = await add_deployment(session, "gpt-x", "openai")
+        await _add_agent(session, "assistant", deployment_id=on)
 
-        updated = await update_agent("assistant", {"model_id": None}, session=session)
+        updated = await update_agent(
+            "assistant", {"deployment_id": None}, session=session
+        )
 
-        assert updated.model_id is None
+        assert updated.deployment_id is None
+        assert serialize_agent(updated)["model_id"] is None
+
+    async def test_a_deployment_serializes_as_its_model_and_provider(
+        self, session: AsyncSession
+    ) -> None:
+        await _add_agent(session, "assistant")
+        on = await add_deployment(session, "gpt-6-luna", "openai")
+
+        updated = await update_agent(
+            "assistant", {"deployment_id": on}, session=session
+        )
+
+        shown = serialize_agent(updated)
+        assert (shown["deployment_id"], shown["model_id"], shown["provider"]) == (
+            on,
+            "gpt-6-luna",
+            "openai",
+        )
 
 
 class TestPromptHistory:

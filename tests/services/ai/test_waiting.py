@@ -8,6 +8,7 @@ stack without the inference component, waits on a plain stopwatch.
 
 import asyncio
 from collections.abc import AsyncIterator
+import contextlib
 import contextvars
 from datetime import UTC, datetime
 import functools
@@ -199,6 +200,35 @@ async def test_a_prompt_being_read_shows_its_progress_while_quiet(
 
     waits = [data for name, data in frames if name == "waiting"]
     assert waits and waits[-1]["reason"] == "prefill 50% · 500 / 1,000"
+
+
+async def test_a_turn_queued_behind_a_warm_up_shows_the_warm_ups_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One slot: the warm-up of the turn's model (in the worker) holds it,
+    and the turn says the warm-up's read until its own begins."""
+    monkeypatch.setattr(waiting, "SAY_SECONDS", 0.01)
+    warm_up = waiting.Prefill(total=33_828, processed=14_336)
+    saying = asyncio.create_task(waiting.say_warming("glimmer:30b", warm_up))
+
+    async def explain() -> str:
+        return "thinking"
+
+    async def queued() -> AsyncIterator[StreamingMessage]:
+        _turn("llamacpp", "glimmer:30b")
+        await asyncio.sleep(0.3)
+        yield _message()
+
+    _quick(monkeypatch)
+    monkeypatch.setattr(sse, "waiting_reason", explain)
+    frames = _frames([f async for f in sse._events(queued())])
+    saying.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await saying
+
+    waits = [data for name, data in frames if name == "waiting"]
+    assert waits[-1]["reason"] == "warming up · prefill 42% · 14,336 / 33,828"
+    assert await waiting.warming("glimmer:30b") is None  # cleared once done
 
 
 def _frames(body: list[str]) -> list[tuple[str, dict[str, object]]]:

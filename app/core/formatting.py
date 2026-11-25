@@ -131,6 +131,13 @@ def payee_label(merchant: object, merchant_name: object, name: object) -> str:
     return str(merchant or merchant_name or name or "")
 
 
+def runs_on_label(model: object, provider: object) -> str:
+    """What a deployment runs on, the one way every list says it:
+    "model · provider"; empty for none (the caller's word for the active
+    model stands in)."""
+    return " · ".join(str(part) for part in (model, provider) if part)
+
+
 def format_date_range(start: object, end: object) -> str:
     """A span short enough to sit on ONE line: ``Jul 29 to Aug 6, 2026``.
 

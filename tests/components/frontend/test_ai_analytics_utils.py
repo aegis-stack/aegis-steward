@@ -144,7 +144,7 @@ class TestAgentRowCells:
             name="  Assistant ",
             description="",
             category="general",
-            model_id="",
+            deployment_id="",
             temperature=0.204,
             max_tokens="512",
             system_prompt="You are helpful.",
@@ -153,7 +153,7 @@ class TestAgentRowCells:
 
         assert payload["name"] == "Assistant"
         assert payload["description"] is None
-        assert payload["model_id"] is None  # empty = active default
+        assert payload["deployment_id"] is None  # empty = active default
         assert payload["temperature"] == 0.2  # slider value rounded
         assert payload["max_tokens"] == 512
         assert payload["is_active"] is True
@@ -170,7 +170,7 @@ class TestAgentRowCells:
                 name="A",
                 description="",
                 category="",
-                model_id="",
+                deployment_id="",
                 temperature=0.7,
                 max_tokens="lots",
                 system_prompt="x",
@@ -198,18 +198,28 @@ class TestAgentRowCells:
             model_options,
         )
 
+        gpt = {"model_id": "gpt-4o", "vendor": "openai", "deployment_id": 7}
         options = model_options(
-            [{"model_id": "gpt-4o"}, {"model_id": "gpt-4o"}],
-            current="claude-sonnet-5",
+            [gpt, gpt],
+            {
+                "deployment_id": 3,
+                "model_id": "claude-sonnet-5",
+                "provider": "anthropic",
+            },
         )
 
         # A non-empty sentinel key: Flet renders an empty key as blank.
         assert options[0] == (ACTIVE_DEFAULT_KEY, "(active default)")
         assert ACTIVE_DEFAULT_KEY != ""
         keys = [key for key, _text in options[1:]]
-        # The current pin is present even when absent from the catalog,
-        # and catalog duplicates collapse.
-        assert keys == ["claude-sonnet-5", "gpt-4o"]
+        # Each is a deployment, its id the key and "model · vendor" the label;
+        # the agent's own is present even when absent from the catalog, and
+        # catalog duplicates collapse.
+        assert options[1:] == [
+            ("3", "claude-sonnet-5 · anthropic"),
+            ("7", "gpt-4o · openai"),
+        ]
+        assert keys == ["3", "7"]
 
 
 class TestWhatTheLedgerCouldNotShow:

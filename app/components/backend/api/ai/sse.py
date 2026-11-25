@@ -23,6 +23,7 @@ from app.services.ai.service import (
     ConversationError,
     ProviderError,
     StreamingMessage,
+    Warming,
     waiting_reason,
     watch_prefill,
 )
@@ -90,14 +91,21 @@ async def _events(
     # names no tool.
     tool_running = False
 
+    # Queued behind a warm-up of its model, the turn says the warm-up's
+    # read until its own starts.
+    warm_up = Warming()
+
     async def why() -> str | None:
-        return None if tool_running else await waiting_reason()
+        if tool_running:
+            return None
+        warm_up.follow()
+        return await waiting_reason()
 
     # A prompt being read says how far it is, as the server tells it.
     prefill = watch_prefill()
 
     def reading() -> str | None:
-        return None if tool_running else prefill.label()
+        return None if tool_running else prefill.label() or warm_up.label()
 
     try:
         with page_stage(page, send):
@@ -136,6 +144,8 @@ async def _events(
         # Logged, not sent: the text can carry paths, keys or SQL.
         logger.exception("Chat stream failed")
         yield event("error", {"error": "Unexpected error"})
+    finally:
+        warm_up.stop()
 
 
 def turn_stream(

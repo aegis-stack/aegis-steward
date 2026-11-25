@@ -436,6 +436,7 @@ class TestLLMPickerGating:
                     per_second=0.001,
                     released_on=None,
                     mode="realtime",
+                    deployment_id=7,
                 )
             ]
 
@@ -446,6 +447,8 @@ class TestLLMPickerGating:
         [model] = response.json()
 
         assert model["per_second"] == 0.001
+        # What an agent is set to run on: the agent editor's option value.
+        assert model["deployment_id"] == 7
 
 
 class TestUserMemoryEndpoints:

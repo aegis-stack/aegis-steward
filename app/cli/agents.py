@@ -8,6 +8,7 @@ inspect the reusable context blocks agents opt into.
 """
 
 from pathlib import Path
+from typing import Any
 
 from rich.panel import Panel
 from rich.table import Table
@@ -133,12 +134,21 @@ async def list_agents() -> None:
         table.add_row(
             agent.slug,
             agent.name,
-            agent.model_id or t("agents.default_model"),
+            _runs_on_text(agent),
             _active_text(agent.is_active),
             str(len(agent.tools)),
             str(len(agent.context_modules)),
         )
     console.print(table)
+
+
+def _runs_on_text(agent: Any) -> str:
+    """What ``agent`` runs on: "model · provider", or the active model."""
+    from app.core.formatting import runs_on_label
+    from app.services.ai.service import runs_on
+
+    model, provider = runs_on(agent)
+    return runs_on_label(model, provider) if model else t("agents.default_model")
 
 
 @app.command("show", help=lazy_t("agents.help_show"))
@@ -158,8 +168,7 @@ async def show_agent(slug: str = typer.Argument(...)) -> None:
     kbs = ", ".join(agent.knowledge_base_ids) or none_text
     lines = [
         f"[dim]{t('agents.col_name')}[/dim]  {agent.name}",
-        f"[dim]{t('agents.col_model')}[/dim] "
-        f"{agent.model_id or t('agents.default_model')}",
+        f"[dim]{t('agents.col_model')}[/dim] {_runs_on_text(agent)}",
         f"[dim]{t('agents.col_active')}[/dim] {_active_text(agent.is_active)}",
         f"[dim]temperature[/dim] {agent.temperature}  "
         f"[dim]max_tokens[/dim] {agent.max_tokens}",

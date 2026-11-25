@@ -242,3 +242,48 @@ def test_an_engine_is_titled_with_the_version_it_reports() -> None:
     assert ENGINES["ollama"].titled("0.5.7") == "Ollama v0.5.7"
     assert ENGINES["llamacpp"].titled("b6700-cd959bae9") == "llama.cpp b6700-cd959bae9"
     assert ENGINES["ollama"].titled(None) == "Ollama"
+
+
+async def test_a_router_is_told_which_models_cache_to_save_in_the_body() -> None:
+    """A router reads a POST's model from its body: named only in the
+    query, it answered "model name is missing" (2026-11-28)."""
+    import json
+
+    from app.components.inference.llamacpp import LlamaCppEngine
+
+    asked: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        return httpx.Response(200, json={"n_saved": 1})
+
+    engine = LlamaCppEngine("http://engine:1", transport=httpx.MockTransport(answer))
+    await engine.slot("save", "inkling:q4", "inkling_q4.bin")
+
+    assert asked[0].url.path == "/slots/0"
+    assert asked[0].url.params["action"] == "save"
+    assert json.loads(asked[0].content) == {
+        "filename": "inkling_q4.bin",
+        "model": "inkling:q4",
+    }
+
+
+async def test_a_slot_says_how_much_it_holds_without_loading_its_model() -> None:
+    """A model loaded before the chat chose it holds nothing: its saved
+    read goes in (2026-11-29: it read the opening cold instead)."""
+    from app.components.inference.llamacpp import LlamaCppEngine
+
+    asked: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        if request.url.params["model"] == "gone":
+            return httpx.Response(400, json={"error": "model is not loaded"})
+        held = 33_828 if request.url.params["model"] == "warm" else 0
+        return httpx.Response(200, json=[{"id": 0, "n_prompt_tokens": held}])
+
+    engine = LlamaCppEngine("http://engine:1", transport=httpx.MockTransport(answer))
+    assert await engine.slot_tokens("warm") == 33_828
+    assert await engine.slot_tokens("empty") == 0
+    assert await engine.slot_tokens("gone") == 0
+    assert {r.url.params["autoload"] for r in asked} == {"false"}
