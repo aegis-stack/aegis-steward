@@ -69,7 +69,6 @@ if TYPE_CHECKING:
         ENGINE_SEEDS,
         HER_REALTIME_DEFAULTS,
     )
-    from app.services.finance.domains.detection.analyst.prompts import LIVE_SIGN_OFF
     from app.services.finance.domains.detection.analyst.shared import (
         FINANCE_VOICE_AGENT_SLUG,
         STANDALONE_USER_ID,

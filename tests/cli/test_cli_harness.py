@@ -86,3 +86,11 @@ def test_a_command_runs_as_an_admin(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(settings, "AUTH_ENABLED", True)
     assert asyncio.run(cli_main.run_command(caller_is_admin())) is True
+
+
+def test_a_plain_commands_exit_code_reaches_the_process() -> None:
+    """Without standalone mode Click hands back a plain command's
+    ``typer.Exit`` code instead of raising it; dropped, every failing
+    plain command exited 0 to a script."""
+    assert cli_main.exit_code_of(1) == 1
+    assert cli_main.exit_code_of(None) == 0

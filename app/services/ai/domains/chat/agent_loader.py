@@ -38,6 +38,10 @@ from app.services.ai.domains.chat.prompts import get_default_system_prompt
 from app.services.ai.domains.chat.tools import resolve_tools
 from app.services.ai.domains.spend.recording import chat_action, record_usage
 from app.services.ai.models.agents import Agent
+from app.services.ai.models.answer_length import (
+    DEFAULT_ANSWER_LENGTH,
+    DEFAULT_CALL_LENGTH,
+)
 from app.services.ai.models.providers import AIProvider
 
 DEFAULT_AGENT_SLUG = "assistant"
@@ -71,16 +75,22 @@ class AgentConfig:
     context_modules: tuple[str, ...] = ()
     knowledge_base_ids: tuple[str, ...] = ()
     code_mode: bool = False
+    answer_length: str = DEFAULT_ANSWER_LENGTH
+    call_length: str = DEFAULT_CALL_LENGTH
+    manners: str | None = None
     # The agent this one extends (``_to_config``), None for most.
     extends: str | None = None
     provider: str | None = None
 
     def led_by(self, instructions: str | None) -> AgentConfig:
-        """This agent with ``instructions`` (a caller's manners for the
-        turn: a call's, a meeting's) leading its own prompt."""
-        if not instructions:
-            return self
-        return replace(self, system_prompt=f"{instructions}\n\n{self.system_prompt}")
+        """This agent with ``instructions`` (a call's, a meeting's manners)
+        closing its prompt, ahead of its length: a cached head is the typed
+        turn's (``PromptMixin._system_prompt_for``)."""
+        return replace(self, manners=instructions) if instructions else self
+
+    def heard(self) -> AgentConfig:
+        """This agent answering at its call length: what it says is heard."""
+        return replace(self, answer_length=self.call_length)
 
 
 def default_agent_config() -> AgentConfig:
@@ -192,6 +202,8 @@ def _to_config(row: Agent, parent: Agent | None = None) -> AgentConfig:
         context_modules=tuple(row.context_modules or base.context_modules),
         knowledge_base_ids=tuple(row.knowledge_base_ids or base.knowledge_base_ids),
         code_mode=row.code_mode,
+        answer_length=row.answer_length,
+        call_length=row.call_length,
         extends=row.extends,
     )
 

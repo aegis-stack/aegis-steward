@@ -21,7 +21,6 @@ from app.services.finance.domains.detection.analyst.live_engines import (
 )
 from app.services.finance.domains.detection.analyst.prompts import (
     FINANCE_REALTIME_INSTRUCTIONS,
-    LIVE_SIGN_OFF,
 )
 from tests._voice_catalog import seed_voice_catalog
 
@@ -93,11 +92,14 @@ class TestTheRows:
 
 class TestHowTheyTalk:
     @pytest.mark.asyncio
-    async def test_gpt_live_carries_its_persona_and_its_rate(
+    async def test_gpt_live_carries_the_calls_section_and_its_rate(
         self, seeded: AsyncSession
     ) -> None:
+        """Its own persona had it relay every figure and greet over its
+        backend's answer (2026-11-30): it takes the call's section, which
+        its voice and its backend both hear."""
         live = (await _keyed(seeded))["gpt-live"]
-        assert LIVE_SIGN_OFF in (live.instructions or "")
+        assert live.instructions == FINANCE_REALTIME_INSTRUCTIONS
         # The catalog's rate for its model, not a copy on the engine.
         assert await live_engines.per_second(seeded, live) == pytest.approx(0.05 / 60)
 
@@ -220,7 +222,7 @@ class TestHerCallManners:
         pin the new one here."""
         text, former = HER_REALTIME_DEFAULTS
         assert live_engines.digest(text) == (
-            "01a85f7fe706a26f6f9aa724865f7007682dc95a7757b6534b3de79d3d9ad85d"
+            "ea5c616a94156be7e0f4659527689dd54d6edd0f3ce467a52aaada2450d7eaae"
         )
         assert live_engines.digest(text) not in former
 

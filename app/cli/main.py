@@ -45,6 +45,7 @@ GROUPS: dict[str, tuple[str, str]] = {
     "auth": ("app.cli.auth", "app"),
     "ai": ("app.cli.ai", "app"),
     "storage": ("app.cli.storage_cli", "app"),
+    "network-owner": ("app.cli.network_owner_cli", "app"),
     "audit": ("app.cli.audit_cli", "app"),
     "secrets": ("app.cli.secrets_cli", "app"),
     "mcp": ("app.cli.mcp_cli", "serve"),
@@ -163,16 +164,24 @@ async def run_command(command: Coroutine[Any, Any, T]) -> T:
         await get_cache().aclose()
 
 
+def exit_code_of(result: object) -> int:
+    """What ``app(standalone_mode=False)`` handed back, run to an exit code:
+    an async command comes back unawaited and is run here; a plain
+    command's ``typer.Exit`` comes back as its code instead of raising."""
+    if inspect.iscoroutine(result):
+        asyncio.run(run_command(result))
+        return 0
+    return result if isinstance(result, int) else 0
+
+
 def main() -> None:
     """Entry point for the CLI application."""
     # Logs to stderr: stdout is a command's output, which a script reads
     # (unconfigured, structlog prints to stdout).
     setup_logging(sys.stderr)
     try:
-        result = app(standalone_mode=False)
-        # Handle async commands - standalone_mode=False returns coroutines unawaited
-        if inspect.iscoroutine(result):
-            asyncio.run(run_command(result))
+        if code := exit_code_of(app(standalone_mode=False)):
+            sys.exit(code)
     except click.exceptions.UsageError as e:
         # Show help automatically on usage errors instead of just "try --help"
         if e.ctx is not None:

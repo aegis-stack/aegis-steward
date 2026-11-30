@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     )
     from app.services.ai.domains.chat.path_card import PathCard
     from app.services.ai.domains.chat.prompts import (
+        ANSWER_LENGTHS,
         DEFAULT_SYSTEM_PROMPT,
         build_system_prompt,
     )
