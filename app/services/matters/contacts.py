@@ -34,8 +34,8 @@ from app.services.matters.relations import RELATIONS, relate, unrelate
 
 class CreateContactPayload(BaseModel):
     """A person or an organization named for the first time, with how
-    to reach them. Never deduplicated by name: two "Doe"s are two
-    people until somebody says otherwise."""
+    to reach them. A person is never deduplicated by name (two "Doe"s
+    are two people); an organization already on file is that one."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -84,7 +84,12 @@ async def create_contact_execute(
 ) -> dict[str, Any]:
     from app.services.matters.service import PartyService
 
-    party = await PartyService(db).create(
+    parties = PartyService(db)
+    if payload.kind == "organization":
+        filed = await parties.on_file(payload.name, owner_user_id=owner_user_id)
+        if filed is not None:
+            return {"party_id": filed.id, "name": filed.name}
+    party = await parties.create(
         name=payload.name,
         kind=payload.kind,
         owner_user_id=owner_user_id,

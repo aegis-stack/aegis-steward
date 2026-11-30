@@ -391,7 +391,7 @@ class TestThePaperThatAnswers:
 
     @pytest.mark.queryspy(threshold=4)  # loads the page more than once
     def test_adding_one_files_it_and_answers_the_item(self, client: TestClient) -> None:
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         page, item_id = self._item(client, "MA-DOC-1")
         base = f"/matters/requests/items/{item_id}"
@@ -415,7 +415,7 @@ class TestThePaperThatAnswers:
     def test_the_document_opens_from_the_line_that_asked(
         self, client: TestClient
     ) -> None:
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         page, item_id = self._item(client, "MA-DOC-2")
         client.post(
@@ -437,7 +437,7 @@ class TestThePaperThatAnswers:
     ) -> None:
         """The tag is what files it. A number guessed into the path gets
         a 404 rather than somebody else's paper."""
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         page, item_id = self._item(client, "MA-DOC-3")
         client.post(
@@ -455,7 +455,7 @@ class TestThePaperThatAnswers:
 
     @pytest.mark.queryspy(threshold=4)  # loads the page more than once
     def test_a_filed_document_can_be_linked_instead(self, client: TestClient) -> None:
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         page, item_id = self._item(client, "MA-DOC-5")
         client.post(
@@ -483,7 +483,7 @@ class TestThePaperThatAnswers:
     ) -> None:
         """Wrong paper. An item whose only evidence has been taken away
         is not answered."""
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         page, item_id = self._item(client, "MA-DOC-7")
         client.post(
@@ -658,7 +658,7 @@ class TestTheShelf:
     ) -> None:
         """Paper arrives before anybody knows which ask it answers, and a
         shelf you cannot put a document on is a shelf nobody uses."""
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         page = _matter(client, "MA-SHELF-1")
 
@@ -1056,7 +1056,7 @@ class TestTheStepsOfARequest:
     def test_the_letter_sits_beside_the_asks_it_produced(
         self, client: TestClient
     ) -> None:
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         page, request_id = self._request(client, "MA-STEP-3")
 
@@ -1101,7 +1101,7 @@ def test_a_letter_can_be_worked_end_to_end_by_hand(client: TestClient) -> None:
     between them - does attaching close the STEP, does a fact recorded
     from the matter land on the matter - were not.
     """
-    from tests._pdf import pdf_bytes
+    from app.core.pdf import pdf_bytes
 
     page = _matter(client, "MA-WALK-1")
 

@@ -21,6 +21,7 @@ from app.services.documents.models import (
     DOCUMENT_KINDS,
     TAX_FORMS,
     Document,
+    DocumentPage,
     DocumentSummary,
     DocumentTag,
     utcnow,
@@ -68,7 +69,7 @@ if TYPE_CHECKING:
     )
     from app.services.documents.domains.shelf.destroy import destroy  # noqa: F401
     from app.services.documents.domains.shelf.stitch import stitch  # noqa: F401
-    from app.services.documents.models import DocumentPage, kind_label  # noqa: F401
+    from app.services.documents.models import kind_label  # noqa: F401
     from app.services.documents.queries import (  # noqa: F401
         documents_by_ids,
         first_pages,
@@ -237,6 +238,26 @@ class DocumentService:
         self.db.add(document)
         await self.db.flush()
         return document, True
+
+    async def store_read(
+        self, data: bytes, text: str, *, method: str, **store: Any
+    ) -> tuple[Document, bool]:
+        """``store``, for paper that is its own text (a mail body, a
+        demo letter): page 1 is written already read, so nothing waits
+        on extraction. Only on a new row - bytes already on file keep
+        the pages they have."""
+        document, created = await self.store(data, page_count=1, **store)
+        if created:
+            self.db.add(
+                DocumentPage(
+                    document_id=int(document.id or 0),
+                    page_number=1,
+                    status="read",
+                    method=method,
+                    text=text,
+                )
+            )
+        return document, created
 
     async def by_content(
         self, key: str, *, owner_user_id: int | None = None

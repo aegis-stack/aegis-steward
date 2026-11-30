@@ -9,7 +9,7 @@ import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services.matters.models import Party, sort_name_for
-from app.services.matters.service import PartyService
+from app.services.matters.service import PartyService, party_or_new
 
 
 class TestAParty:
@@ -61,6 +61,38 @@ class TestAParty:
 
         assert first.id != second.id
         assert len(await parties.find()) == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.queryspy(allow_n_plus_one=True)  # a form, then a card: two lookups
+    async def test_an_agency_named_again_on_a_form_is_the_one_on_file(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        """A form or a letterhead card naming an organization on file
+        means that one; two people can still share a name."""
+        from app.services.matters.contacts import (
+            CreateContactPayload,
+            create_contact_execute,
+        )
+
+        dss = await PartyService(async_db_session).create(
+            name="Example County DSS", kind="organization"
+        )
+        james = await PartyService(async_db_session).create(
+            name="James Doe", kind="person"
+        )
+
+        again = await party_or_new(
+            async_db_session, None, " example county  dss ", kind="organization"
+        )
+        twin = await party_or_new(async_db_session, None, "James Doe")
+        carded = await create_contact_execute(
+            async_db_session,
+            CreateContactPayload(name="EXAMPLE COUNTY DSS", kind="organization"),
+            None,
+        )
+
+        assert again == dss.id == carded["party_id"]
+        assert twin != james.id
 
     @pytest.mark.asyncio
     async def test_a_rename_does_not_refile(

@@ -8,12 +8,15 @@ a foreign account in the way is reported, not deleted.
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import delete as sql_delete
+from sqlalchemy import exists, func
 from sqlmodel import or_, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services.change_queue import PendingChange
+from app.services.documents.service import destroy
 from app.services.finance.domains.ledger import networth
 from app.services.finance.models import (
     FinanceAccount,
@@ -25,6 +28,7 @@ from app.services.finance.models import (
     FinanceLiabilityDetail,
     FinanceNetWorthSnapshot,
     FinanceRecurringStream,
+    FinanceSubject,
     FinanceTrade,
     FinanceTransaction,
     FinanceTransactionSplit,
@@ -47,7 +51,67 @@ from app.services.finance.seeds.demo_seed.shared import (
     _is_demo,
     _seeded_window_start,
 )
+from app.services.matters.service import (
+    EvidenceLink,
+    Fact,
+    Matter,
+    MatterEvent,
+    MatterParticipant,
+    PartyService,
+    Request,
+    RequestItem,
+)
 from app.services.shared.queries import owner_clause
+
+
+async def _clear_case(db: AsyncSession, accounts: list[FinanceAccount]) -> None:
+    """Remove the case a marked account names (``case.seed_case``), before
+    the account goes: the matter and all on it, its papers, the subject
+    row that made the account his, and its people.
+
+    The people are soft-deleted (``PartyService.remove``): an agency is
+    matched by name, so a user's own form may point at the demo county,
+    and a hard delete would leave their row naming nobody. The papers'
+    bytes stay in storage - ``destroy`` hands back keys to unlink after
+    a commit this function does not own."""
+    for account in accounts:
+        case: dict[str, Any] = (account.metadata_ or {}).get("case") or {}
+        if not case:
+            continue
+        matter_id = int(case["matter_id"])
+        on_the_matter = (
+            select(Request.id)
+            .where(Request.matter_id == matter_id)
+            .where(Request.id == RequestItem.request_id)
+        )
+        for statement in (
+            sql_delete(EvidenceLink).where(
+                exists(
+                    on_the_matter.where(RequestItem.id == EvidenceLink.request_item_id)
+                )
+            ),
+            sql_delete(RequestItem).where(exists(on_the_matter)),
+            *(
+                sql_delete(model).where(model.matter_id == matter_id)
+                for model in (Request, Fact, MatterEvent, MatterParticipant)
+            ),
+            sql_delete(Matter).where(Matter.id == matter_id),
+        ):
+            await db.execute(statement)
+        for document_id in case["document_ids"]:
+            await destroy(db, document_id, owner_user_id=account.owner_user_id)
+        # Straight on the row, not ``assign_subject``: its net-worth redraw
+        # is what the seed and the clear each recompute once at the end.
+        subject_id, account.subject_id = account.subject_id, None
+        db.add(account)
+        await db.flush()
+        if subject_id is not None:
+            await db.execute(
+                sql_delete(FinanceSubject).where(FinanceSubject.id == subject_id)
+            )
+        parties = PartyService(db)
+        for party_id in case["party_ids"]:
+            await parties.remove(party_id)
 
 
 async def _delete_demo_rows(
@@ -69,6 +133,7 @@ async def _delete_demo_rows(
     account_ids = [a.id for a in accounts]
     if window_start is None:
         window_start = await _seeded_window_start(db, account_ids)
+    await _clear_case(db, accounts)
 
     txns = list(
         (

@@ -12,11 +12,11 @@ import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import settings
+from app.core.pdf import pdf_bytes
 from app.core.storage import FilesystemStorage, get_storage
 from app.services.documents import DocumentService
 from app.services.documents.domains.extraction.pages import extract_document
 from app.services.documents.queries import pages_for
-from tests._pdf import pdf_bytes
 
 
 @pytest.fixture
@@ -276,8 +276,8 @@ class TestEachPageLandsOnItsOwn:
         wrote at the end is visibly different - its last call still sees
         only the one commit that ended the read.
         """
+        from app.core.pdf import pdf_bytes
         from app.services.documents.domains.extraction.pages import PAGE_CONCURRENCY
-        from tests._pdf import pdf_bytes
 
         pages = PAGE_CONCURRENCY * 2
         doc = await svc.ingest(
@@ -325,8 +325,8 @@ class TestPagesAreReadTogether:
     """
 
     async def test_several_pages_are_in_the_model_at_once(self, svc) -> None:
+        from app.core.pdf import pdf_bytes
         from app.services.documents.domains.extraction.pages import PAGE_CONCURRENCY
-        from tests._pdf import pdf_bytes
 
         doc = await svc.ingest(
             pdf_bytes([""] * 6),
@@ -362,7 +362,7 @@ class TestPagesAreReadTogether:
     async def test_the_session_is_never_used_by_two_pages_at_once(self, svc) -> None:
         """The reads are safe to overlap only because none of them touch
         the session. A commit that overlapped another would corrupt it."""
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         doc = await svc.ingest(
             pdf_bytes([""] * 6),
@@ -395,7 +395,7 @@ class TestPagesAreReadTogether:
         self, svc
     ) -> None:
         """One bad page is an unread row with a reason, not a failed run."""
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         doc = await svc.ingest(
             pdf_bytes([""] * 4),
@@ -426,7 +426,7 @@ class TestOcrComesBeforeTheModel:
     locally; the model sees only what OCR could not make sense of."""
 
     async def _scan(self, svc):  # noqa: ANN001, ANN202
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         return await svc.ingest(
             pdf_bytes(["", ""]),

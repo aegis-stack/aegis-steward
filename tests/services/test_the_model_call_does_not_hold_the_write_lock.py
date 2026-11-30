@@ -344,11 +344,11 @@ class TestReadingAPageDoesNotHoldTheLock:
     async def test_another_writer_can_work_while_a_page_is_being_read(
         self, impatient_engine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
     ) -> None:
+        from app.core.pdf import pdf_bytes
         from app.core.storage import FilesystemStorage, set_storage
         from app.services.documents.domains.extraction import jobs, pages
         from app.services.documents.models import Document
         from app.services.documents.service import DocumentService
-        from tests._pdf import pdf_bytes
 
         set_storage(FilesystemStorage(tmp_path / "storage"))
         maker = async_sessionmaker(

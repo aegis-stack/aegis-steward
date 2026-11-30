@@ -20,6 +20,8 @@ from app.services.shared import facade
 # What callers outside matters reach for beside the service, each loaded on
 # first use (``app.services.shared.facade``).
 if TYPE_CHECKING:
+    from app.services.matters.facts import FactService  # noqa: F401
+    from app.services.matters.matters import MatterService  # noqa: F401
     from app.services.matters.models import (  # noqa: F401
         FACT_ATTRIBUTES,
         FACT_PERIODS,
@@ -29,8 +31,10 @@ if TYPE_CHECKING:
         MATTER_EVENT_KINDS,
         PARTICIPANT_ROLES,
         DocumentParty,
+        EvidenceLink,
         Fact,
         Matter,
+        MatterEvent,
         MatterParticipant,
         Request,
         RequestItem,
@@ -38,6 +42,7 @@ if TYPE_CHECKING:
         matter_tag,
         party_tag,
     )
+    from app.services.matters.requests import RequestService  # noqa: F401
 
 __getattr__ = facade.lazy(__name__, __file__)[0]
 
@@ -78,6 +83,21 @@ class PartyService:
         await self.db.flush()
         await self._adopt_mail(party)
         return party
+
+    async def on_file(self, name: str, *, owner_user_id: int | None) -> Party | None:
+        """The organization already filed under this name, any case.
+        Organizations only: an agency named again (on a form, then on a
+        card off its letterhead) is the one on file, while two people
+        can share a name."""
+        typed = " ".join((name or "").split()).casefold()
+        if not typed:
+            return None
+        for party in await self.find(
+            owner_user_id=owner_user_id, kind="organization", q=typed
+        ):
+            if party.name.casefold() == typed:
+                return party
+        return None
 
     async def get(self, party_id: int) -> Party | None:
         party = await self.db.get(Party, party_id)
@@ -204,9 +224,12 @@ async def party_or_new(
     """
     typed = " ".join((name or "").split())
     if typed:
-        party = await PartyService(db).create(
-            name=typed, kind=kind, owner_user_id=owner_user_id
-        )
+        parties = PartyService(db)
+        party = (
+            await parties.on_file(typed, owner_user_id=owner_user_id)
+            if kind == "organization"
+            else None
+        ) or await parties.create(name=typed, kind=kind, owner_user_id=owner_user_id)
         return party.id
     if party_id:
         return int(party_id)

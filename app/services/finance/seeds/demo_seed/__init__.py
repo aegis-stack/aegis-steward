@@ -20,6 +20,7 @@ A package rather than one module, split by what each half does:
 - ``shared``  the demo marker, and who counts as a demo account
 - ``write``   accounts, transactions, valuations, positions
 - ``curate``  the passes that make it look worked-on
+- ``case``    James Doe's Medicaid case: his account, papers, asks
 - ``clear``   removing it again without touching anything real
 - ``seed``    one pass: clear, write, curate, count
 
@@ -38,6 +39,7 @@ from app.services.finance.seeds.demo_plan import (
     PlannedTransaction,
     build_demo_ledger,
 )
+from app.services.finance.seeds.demo_seed.case import CASE_ACCOUNT, SOCIAL_SECURITY
 from app.services.finance.seeds.demo_seed.clear import (
     clear_demo,
     count_foreign_accounts,
@@ -50,6 +52,8 @@ __all__ = [
     "DEMO_ACCOUNT_NAMES",
     "DEMO_SECURITIES",
     "DemoAccountSpec",
+    "CASE_ACCOUNT",
+    "SOCIAL_SECURITY",
     "DemoSeedResult",
     "PlannedSplit",
     "PlannedTransaction",

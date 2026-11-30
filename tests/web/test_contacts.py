@@ -252,7 +252,7 @@ class TestAContactHasAPage:
     def test_their_paper_is_filed_with_them(self, client: TestClient) -> None:
         """A statement is the fund's, whatever matter later needs it: the
         shelf on the contact, its own tag, and the same document dialog."""
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         party_id = _contact(client, "NYSLRS Paper Testcase", "organization")
         page = client.get(f"/contacts/{party_id}/papers").text

@@ -1,8 +1,23 @@
-"""Hand-built PDFs for tests: one page per entry, blank where the text is empty.
+"""Text-only PDFs, hand-built: one page per entry, a line per line of its
+text, blank where the text is empty (a "scan": a page with no text layer).
 
-Generated rather than checked in, so the suite carries no binary fixtures
-and a "scan" (a page with no text layer) is just an empty string.
+No PDF library: the demo seed's letters and statements and the tests'
+fixtures need text a reader can pull back out, nothing drawn.
 """
+
+_LEADING = 14
+
+
+def _escaped(line: str) -> str:
+    """A PDF string literal's body: backslashes and parentheses escaped."""
+    return line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def _stream(text: str) -> bytes:
+    if not text:
+        return b""
+    shown = " T* ".join(f"({_escaped(line)}) Tj" for line in text.split("\n"))
+    return f"BT /F1 11 Tf {_LEADING} TL 72 740 Td {shown} ET".encode("latin-1")
 
 
 def pdf_bytes(texts: list[str]) -> bytes:
@@ -22,7 +37,7 @@ def pdf_bytes(texts: list[str]) -> bytes:
         f"2 0 obj << /Type /Pages /Kids [{kids}] /Count {len(pages)} >> endobj\n".encode()
     )
     for (page, content), text in zip(pages, texts, strict=True):
-        stream = f"BT /F1 24 Tf 72 700 Td ({text}) Tj ET".encode() if text else b""
+        stream = _stream(text)
         add(
             f"{page} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             f"/Contents {content} 0 R /Resources << /Font << /F1 {font} 0 R >> >> >> "

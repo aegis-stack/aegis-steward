@@ -394,7 +394,7 @@ class TestAnAttachedPdf:
 
     @staticmethod
     def _pdf(texts: list[str]) -> ChatAttachment:
-        from tests._pdf import pdf_bytes
+        from app.core.pdf import pdf_bytes
 
         return ChatAttachment(
             media_type="application/pdf",
