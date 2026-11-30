@@ -26,7 +26,6 @@ from app.core.discovery import import_modules_named
 from app.core.log import logger
 from app.core.time import utcnow
 from app.services.documents.domains.extraction.dispatch import read_quietly
-from app.services.documents.models import DocumentPage
 from app.services.documents.service import DocumentService
 from app.services.mail import parse, queries
 from app.services.mail.models import (
@@ -277,8 +276,10 @@ async def _file_one(
     # mail IS text - so there is nothing to hand a reader.
     letter = letter_text(message)
     if letter:
-        paper, created = await documents.store(
+        paper, created = await documents.store_read(
             letter.encode("utf-8"),
+            letter,
+            method="mail",
             title=message.subject or "(no subject)",
             kind="letter",
             media_type="text/plain",
@@ -286,18 +287,8 @@ async def _file_one(
             document_date=dated,
             source="mail",
             channel="email",
-            page_count=1,
         )
         if created:
-            db.add(
-                DocumentPage(
-                    document_id=int(paper.id or 0),
-                    page_number=1,
-                    status="read",
-                    method="mail",
-                    text=letter,
-                )
-            )
             result.letters_filed += 1
         row.document_id = paper.id
         db.add(row)

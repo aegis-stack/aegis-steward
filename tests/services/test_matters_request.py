@@ -249,6 +249,7 @@ class TestThePaperThatAnswersAnAsk:
         """Illiana finds the statement on the shelf and puts it on the
         step: the item is satisfied by that document, and the document is
         on the matter's paper, the way the web's Attach does it."""
+        from app.core.pdf import pdf_bytes
         from app.services.documents.service import DocumentService
         from app.services.matters.changes import (
             AttachAskPayload,
@@ -256,7 +257,6 @@ class TestThePaperThatAnswersAnAsk:
             attach_ask_execute,
         )
         from app.services.matters.models import matter_tag
-        from tests._pdf import pdf_bytes
 
         matter_id, request_id = await _renewal(async_db_session)
         item = (await RequestService(async_db_session).items(request_id))[1]

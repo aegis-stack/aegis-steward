@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.core.pdf import pdf_bytes
 from app.services.matters.words import WORDS
-from tests._pdf import pdf_bytes
 from tests._session import opens
 from tests.web.dom import none, one, select, text
 from tests.web.test_contacts import _contact

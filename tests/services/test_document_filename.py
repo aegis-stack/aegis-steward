@@ -13,7 +13,7 @@ document keeps its filename and gains a title.
 import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from tests._pdf import pdf_bytes
+from app.core.pdf import pdf_bytes
 
 
 class TestItKeepsWhatArrived:

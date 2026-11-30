@@ -4,10 +4,10 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app.components.backend.api.documents import pages
+from app.core.pdf import pdf_bytes
 from app.core.storage import FilesystemStorage
 from app.services.documents.domains.extraction import dispatch
 from tests._jobs import wait_for_job
-from tests._pdf import pdf_bytes
 
 
 @pytest.fixture(autouse=True)

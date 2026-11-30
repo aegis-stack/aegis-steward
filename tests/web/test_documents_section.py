@@ -6,7 +6,7 @@ Both render paths, selectors not substrings.
 from fastapi.testclient import TestClient
 import pytest
 
-from tests._pdf import pdf_bytes
+from app.core.pdf import pdf_bytes
 from tests.web.dom import location, none, one, select, text, triggers
 
 

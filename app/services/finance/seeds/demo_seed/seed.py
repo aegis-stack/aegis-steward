@@ -33,6 +33,7 @@ from app.services.finance.seeds.demo_plan import (  # noqa: F401
     _month_starts,
     build_demo_ledger,
 )
+from app.services.finance.seeds.demo_seed.case import CASE_BILLS, seed_case
 from app.services.finance.seeds.demo_seed.clear import _delete_demo_rows
 from app.services.finance.seeds.demo_seed.curate import (
     _count_derived,
@@ -99,6 +100,11 @@ async def seed_demo(
         months=months,
         brokerage_value=market_value,
     )
+    # The parent whose Medicaid case the household runs (#658).
+    case, case_rows = await seed_case(
+        service, owner_user_id=owner_user_id, anchor=anchor
+    )
+    every_id = [*(a.id for a in accounts.values()), case.id]
 
     # Return values deliberately ignored: ``ingest_transactions`` runs these
     # same detectors at the end of the import above, so by now most pairs are
@@ -109,9 +115,7 @@ async def seed_demo(
     # Full history on purpose: the seed writes months of activity and the
     # demo should show transfers detected across all of it.
     await detect_transfers(db, owner_user_id=owner_user_id, lookback_days=0)
-    await _name_payees(
-        db, owner_user_id=owner_user_id, account_ids=[a.id for a in accounts.values()]
-    )
+    await _name_payees(db, owner_user_id=owner_user_id, account_ids=every_id)
     await detect_recurring(db, owner_user_id=owner_user_id)
     # One more insight pass now that every leg is paired: the per-batch
     # passes above ran before some transfer partners existed, and the rules
@@ -136,7 +140,10 @@ async def seed_demo(
         # outruns the grace window - and not by the fixed-amount flag,
         # which skips the one subscription whose price changed: the
         # stream a price-hike finding is about.
-        if stream.direction != "inflow" and stream.name not in _COMMITMENT_PAYEES:
+        if stream.direction != "inflow" and stream.name not in (
+            *_COMMITMENT_PAYEES,
+            *CASE_BILLS,
+        ):
             continue
         stream.is_user_confirmed = True
         db.add(stream)
@@ -152,11 +159,10 @@ async def seed_demo(
         db, owner_user_id=owner_user_id, start_date=window_start
     )
 
-    account_ids = [a.id for a in accounts.values()]
-    transfers, recurring = await _count_derived(db, account_ids)
+    transfers, recurring = await _count_derived(db, every_id)
     return DemoSeedResult(
-        accounts=len(accounts),
-        transactions=direct + imported,
+        accounts=len(every_id),
+        transactions=direct + imported + case_rows,
         imported_rows=imported,
         splits=splits,
         transfers=transfers,

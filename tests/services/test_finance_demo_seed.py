@@ -165,8 +165,11 @@ class TestSeedDemo:
         await async_db_session.commit()
 
         accounts = await _accounts(async_db_session)
-        assert {a.name for a in accounts} == set(demo_seed.DEMO_ACCOUNT_NAMES)
-        assert 4 <= len(accounts) <= 6
+        # The household's, and the parent's whose case it runs (#658).
+        assert {a.name for a in accounts} == {
+            *demo_seed.DEMO_ACCOUNT_NAMES,
+            demo_seed.CASE_ACCOUNT,
+        }
         assert result.accounts == len(accounts)
         # Every type the dashboard renders differently is represented.
         types = {a.account_type for a in accounts}
@@ -391,7 +394,7 @@ class TestClearDemo:
         removed = await demo_seed.clear_demo(async_db_session, owner_user_id=OWNER)
         await async_db_session.commit()
 
-        assert removed == len(demo_seed.DEMO_ACCOUNT_NAMES)
+        assert removed == len(demo_seed.DEMO_ACCOUNT_NAMES) + 1  # and James's
         assert await _accounts(async_db_session) == []
         assert await _transactions(async_db_session) == []
         assert (await async_db_session.exec(select(FinanceTransfer))).all() == []
