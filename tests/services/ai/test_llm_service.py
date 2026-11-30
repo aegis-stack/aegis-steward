@@ -970,4 +970,4 @@ async def test_the_catalog_can_start_at_a_release_date(async_db_session) -> None
     rows = await queries.catalog_models(
         async_db_session, released_after=date(2026, 1, 1)
     )
-    assert [model.model_id for model, _ in rows] == ["new"]
+    assert [model.model_id for model, _, _ in rows] == ["new"]

@@ -15,6 +15,8 @@ registries exist only with a persistence backend.
 
 from typing import Any
 
+from app.core.formatting import runs_on_label
+
 from . import chat_models
 from .overseer_ai_common import PARTIALS, section_url
 from .rendering import drawer_state, form_number, status_cell
@@ -57,12 +59,20 @@ def _active(row: dict[str, Any]) -> dict[str, str]:
     )
 
 
+def _runs_on(agent: dict[str, Any]) -> str:
+    """What the agent runs on, as the table says it: "model · provider",
+    or "Default" (the active model)."""
+    if not agent.get("model_id"):
+        return "Default"
+    return runs_on_label(agent["model_id"], agent.get("provider"))
+
+
 def _row(agent: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": {"label": agent["name"], "url": agents_url(agent=agent["slug"])},
         "slug": agent["slug"],
         "category": agent.get("category"),
-        "model": agent.get("model_id") or "Default",
+        "model": _runs_on(agent),
         "state": _active(agent),
         "tools": len(agent.get("tools") or []),
         "modules": len(agent.get("context_modules") or []),
@@ -84,7 +94,9 @@ async def agent_context(db: Any, slug: str) -> dict[str, Any] | None:
     return {
         "agent": agent,
         "save_url": f"{PARTIALS}/agents/{slug}",
-        "model_choices": await chat_models.model_choices(db, agent.get("model_id")),
+        "model_choices": await chat_models.model_choices(
+            db, agent.get("deployment_id"), agent.get("model_id")
+        ),
         "grants": [
             ("Tools", ", ".join(agent.get("tools") or []) or None),
             ("Context modules", ", ".join(agent.get("context_modules") or []) or None),
@@ -106,7 +118,7 @@ def parse_agent_form(form: dict[str, str]) -> dict[str, Any]:
         "name": (form.get("name") or "").strip(),
         "description": (form.get("description") or "").strip() or None,
         "category": (form.get("category") or "").strip() or None,
-        "model_id": (form.get("model_id") or "").strip() or None,
+        "deployment_id": form_number(form.get("deployment_id"), "Model"),
         "temperature": form_number(form.get("temperature"), "Temperature", float),
         "max_tokens": form_number(form.get("max_tokens"), "Max tokens"),
         "system_prompt": form.get("system_prompt") or None,

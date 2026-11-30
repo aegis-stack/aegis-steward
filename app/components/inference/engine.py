@@ -128,6 +128,20 @@ class InferenceServerStatus(BaseModel):
         return len(self.running_models)
 
 
+async def _warm_if_chatting_on(model_name: str) -> None:
+    """A load (the Overseer's Load) of the model the chat runs on reads her
+    opening into it, restored from disk on llama.cpp (``chat.warm``, which
+    knows what the chat runs on): loaded alone, the first question read it
+    all again (2026-11-28)."""
+    from app.core.discovery import present
+
+    if not present("app.services.ai"):
+        return
+    from app.services.ai.service import enqueue_warm
+
+    await enqueue_warm(loaded=model_name)
+
+
 class BaseInferenceEngine(ABC):
     """A local inference server, read and driven over HTTP."""
 
@@ -231,6 +245,7 @@ class BaseInferenceEngine(ABC):
         activity = get_inference_activity()
         if action == "load":
             activity.record_loaded(model_name)
+            await _warm_if_chatting_on(model_name)
         else:
             activity.record_unloaded(model_name)
         return True

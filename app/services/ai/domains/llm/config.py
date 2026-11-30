@@ -79,11 +79,13 @@ def api_key_env(provider: AIProvider) -> str:
 
 class AgentSampling(Protocol):
     """What an agent sets on the model it runs (``AgentConfig``): its
-    sampling, and a model it pins (``None`` follows the active model)."""
+    sampling, and the model it runs on and its provider (its deployment;
+    ``None`` follows the active model, and the active provider)."""
 
     temperature: float
     max_tokens: int
     model_id: str | None
+    provider: str | None
 
 
 class AIServiceConfig(BaseModel):
@@ -131,8 +133,9 @@ class AIServiceConfig(BaseModel):
         )
 
     def for_agent(self, agent: AgentSampling | None) -> Self:
-        """This config with ``agent``'s sampling overlaid, and its model when
-        it pins one (assumed served by the current provider). The default
+        """This config with ``agent``'s sampling overlaid, and the model it
+        runs on with the provider serving it (its deployment): the chat on
+        a local model, a background agent on a hosted one. The default
         agent carries the settings' own values: the identity until its row
         is edited."""
         if agent is None:
@@ -143,6 +146,8 @@ class AIServiceConfig(BaseModel):
         }
         if agent.model_id:
             update["model"] = agent.model_id
+        if agent.provider:
+            update["provider"] = AIProvider(agent.provider)
         return self.model_copy(update=update)
 
     async def get_provider_config(self, settings: Any) -> ProviderConfig:

@@ -34,8 +34,9 @@ async def shelf(
     tag: str | None = None,
     unattributed: bool = False,
     owner_user_id: int | None = None,
-) -> list[dict[str, Any]]:
-    """What is on the shelf, newest first.
+) -> tuple[list[dict[str, Any]], int]:
+    """What is on the shelf, newest first (SHELF_PAGE of them), and how
+    many matched: more than are listed means narrow the search.
 
     ``q`` matches the title, case-insensitively, because that is what a
     person has to go on: "the county letter", "the Delta invoice".
@@ -55,40 +56,44 @@ async def shelf(
     from app.services.matters.models import PARTY_TAG_PREFIX
     from app.services.matters.service import PartyService
 
-    rows, _total = await DocumentService(db).list_documents(
-        owner_user_id=owner_user_id, kind=kind, tag=tag, page_size=SHELF_PAGE
+    # Narrowed in the query, before the page is cut: filtered after it, a
+    # title or an unplaced letter older than the newest page was never
+    # found (2026-11-29).
+    rows, total = await DocumentService(db).list_documents(
+        owner_user_id=owner_user_id,
+        kind=kind,
+        tag=tag,
+        title=(q or "").strip() or None,
+        untagged=PARTY_TAG_PREFIX if unattributed else None,
+        page_size=SHELF_PAGE,
     )
-    if q and q.strip():
-        needle = q.strip().casefold()
-        rows = [row for row in rows if needle in (row.title or "").casefold()]
     if not rows:
-        return []
+        return [], total
 
-    # One query for every party tag on this page, rather than one per
-    # document: a shelf listing must not be an N+1.
-    ids = [row.id for row in rows]
-    tags = (
-        await db.exec(
-            select(DocumentTag)
-            .where(col(DocumentTag.document_id).in_(ids))
-            .where(col(DocumentTag.label).startswith(PARTY_TAG_PREFIX))
-        )
-    ).all()
     senders: dict[int, list[int]] = {}
-    for tag in tags:
-        party_id = tag.label.removeprefix(PARTY_TAG_PREFIX)
-        if party_id.isdigit():
-            senders.setdefault(tag.document_id, []).append(int(party_id))
-
-    names = await PartyService(db).names(
-        sorted({pid for found in senders.values() for pid in found})
-    )
+    names: dict[int, str] = {}
+    if not unattributed:  # an unplaced document has no party to name
+        # One query for every party tag on this page, rather than one per
+        # document: a shelf listing must not be an N+1.
+        ids = [row.id for row in rows]
+        tags = (
+            await db.exec(
+                select(DocumentTag)
+                .where(col(DocumentTag.document_id).in_(ids))
+                .where(col(DocumentTag.label).startswith(PARTY_TAG_PREFIX))
+            )
+        ).all()
+        for tag in tags:
+            party_id = tag.label.removeprefix(PARTY_TAG_PREFIX)
+            if party_id.isdigit():
+                senders.setdefault(tag.document_id, []).append(int(party_id))
+        names = await PartyService(db).names(
+            sorted({pid for found in senders.values() for pid in found})
+        )
 
     listed = []
     for row in rows:
         found = senders.get(row.id, [])
-        if unattributed and found:
-            continue
         listed.append(
             {
                 "id": row.id,
@@ -107,4 +112,4 @@ async def shelf(
                 ],
             }
         )
-    return listed
+    return listed, total

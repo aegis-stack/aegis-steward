@@ -41,7 +41,7 @@ def test_an_agent_overlays_its_sampling_and_any_model_it_pins() -> None:
     )
     assert config.for_agent(None) == config
     follows = config.for_agent(
-        SimpleNamespace(temperature=0.1, max_tokens=300, model_id=None)
+        SimpleNamespace(temperature=0.1, max_tokens=300, model_id=None, provider=None)
     )
     assert (follows.model, follows.temperature, follows.max_tokens) == (
         "active",
@@ -49,6 +49,16 @@ def test_an_agent_overlays_its_sampling_and_any_model_it_pins() -> None:
         300,
     )
     pinned = config.for_agent(
-        SimpleNamespace(temperature=0.1, max_tokens=300, model_id="qwen3:4b")
+        SimpleNamespace(
+            temperature=0.1, max_tokens=300, model_id="qwen3:4b", provider=None
+        )
     )
-    assert pinned.model == "qwen3:4b"
+    assert (pinned.model, pinned.provider) == ("qwen3:4b", AIProvider.OLLAMA)
+    # On a deployment of a hosted model: its provider, while the chat stays
+    # local (aegis-stack #2209: a pin was sent to the local server).
+    hosted = config.for_agent(
+        SimpleNamespace(
+            temperature=0.1, max_tokens=300, model_id="gpt-6-luna", provider="openai"
+        )
+    )
+    assert (hosted.model, hosted.provider) == ("gpt-6-luna", AIProvider.OPENAI)

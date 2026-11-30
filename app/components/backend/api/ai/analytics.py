@@ -80,7 +80,9 @@ class AgentUpdateRequest(BaseModel):
     name: str | None = None
     description: str | None = None
     category: str | None = None
-    model_id: str | None = None
+    # What it runs on: an ``llm_deployment`` (a model and its provider);
+    # null follows the active model.
+    deployment_id: int | None = None
     temperature: float | None = None
     max_tokens: int | None = None
     system_prompt: str | None = None

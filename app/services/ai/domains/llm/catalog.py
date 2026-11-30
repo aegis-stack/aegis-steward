@@ -58,6 +58,8 @@ class LLMListResult(CatalogModel):
     family: str | None
     color: str
     lab_icon_b64: str | None = None
+    # The serving org's deployment: what an agent is set to run on.
+    deployment_id: int | None = None
 
     @property
     def display_id(self) -> str:
@@ -123,16 +125,17 @@ async def list_models(
         if vendors:
             rows = _capped_per_vendor(rows, limit)
         prices = await queries.latest_prices_by_llm_ids(
-            session, [m.id for m, _ in rows if m.id is not None]
+            session, [m.id for m, *_ in rows if m.id is not None]
         )
     return [
-        _list_result(model, prices.get(model.id or -1), tools) for model, tools in rows
+        _list_result(model, prices.get(model.id or -1), tools, deployment_id)
+        for model, tools, deployment_id in rows
     ]
 
 
 def _capped_per_vendor(
-    rows: list[tuple[LargeLanguageModel, bool | None]], limit: int
-) -> list[tuple[LargeLanguageModel, bool | None]]:
+    rows: list[tuple[LargeLanguageModel, bool | None, int | None]], limit: int
+) -> list[tuple[LargeLanguageModel, bool | None, int | None]]:
     """``limit`` newest per vendor, applied AFTER the fetch: a SQL limit
     under the global newest-first ordering would let one vendor's fresh
     catalog starve the others entirely."""
@@ -148,7 +151,10 @@ def _capped_per_vendor(
 
 
 def _list_result(
-    model: LargeLanguageModel, price: LLMPrice | None, tools: bool | None
+    model: LargeLanguageModel,
+    price: LLMPrice | None,
+    tools: bool | None,
+    deployment_id: int | None,
 ) -> LLMListResult:
     return LLMListResult(
         model_id=model.model_id,
@@ -167,6 +173,7 @@ def _list_result(
         else None,
         mode=model.mode,
         function_calling=tools,
+        deployment_id=deployment_id,
     )
 
 

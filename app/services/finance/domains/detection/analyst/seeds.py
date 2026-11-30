@@ -130,7 +130,7 @@ def analyst_agent_definition() -> dict[str, Any]:
         "name": "Finance Analyst",
         "description": "Writes the daily finance note from detected findings",
         "category": "finance",
-        "model_id": None,
+        "deployment_id": None,
         "system_prompt": ANALYST_SYSTEM_PROMPT,
         "temperature": ANALYST_TEMPERATURE,
         "max_tokens": ANALYST_MAX_TOKENS,
@@ -152,7 +152,7 @@ def deep_dive_agent_definition() -> dict[str, Any]:
         "name": "Finance Analyst (deep dive)",
         "description": "On-request full review: situation, causes, findings triage, options",
         "category": "finance",
-        "model_id": None,
+        "deployment_id": None,
         "system_prompt": DEEP_DIVE_SYSTEM_PROMPT,
         "temperature": DEEP_DIVE_TEMPERATURE,
         "max_tokens": DEEP_DIVE_MAX_TOKENS,
@@ -296,7 +296,7 @@ def finance_chat_agent_definition() -> dict[str, Any]:
         "name": "Finance Assistant",
         "description": "Conversational finance chat with computed answers",
         "category": "finance",
-        "model_id": None,
+        "deployment_id": None,
         "system_prompt": FINANCE_CHAT_SYSTEM_PROMPT,
         "temperature": FINANCE_CHAT_TEMPERATURE,
         "max_tokens": FINANCE_CHAT_MAX_TOKENS,
@@ -311,14 +311,13 @@ def finance_chat_agent_definition() -> dict[str, Any]:
     }
 
 
-# None follows the active model, as the chat agent does. Timed on her real
+# Her voice runs on the active model, as the chat agent does. Timed on her real
 # context (2026-09-25, "How much is left in Robin's envelope?"): only
 # gpt-5.6-luna (7-10s) and gpt-5-mini (12s) answered right. gpt-4.1-mini,
 # gpt-4.1-nano, gpt-5.4-mini and gpt-5.4-nano were 2-6s and all wrong - they
 # could not drive 31 tools in code mode, and said the envelope was missing
 # or empty. A faster voice has to come from a smaller context, not a
 # smaller model.
-FINANCE_VOICE_MODEL: str | None = None
 
 
 def finance_voice_agent_definition() -> dict[str, Any]:
@@ -333,7 +332,7 @@ def finance_voice_agent_definition() -> dict[str, Any]:
         "description": "The finance assistant, answering aloud",
         "category": "finance",
         "extends": FINANCE_CHAT_AGENT_SLUG,
-        "model_id": FINANCE_VOICE_MODEL,
+        "deployment_id": None,
         "system_prompt": FINANCE_VOICE_SYSTEM_PROMPT,
         "temperature": FINANCE_VOICE_TEMPERATURE,
         "max_tokens": FINANCE_VOICE_MAX_TOKENS,

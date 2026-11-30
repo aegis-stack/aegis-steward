@@ -22,7 +22,7 @@
     {{ checkbox("is_active", agent.is_active, "Active") }}
     {% endcall %}
     {% call form_section("Model") %}
-    {% call field("Model") %}{{ select("model_id", model_choices, selected=agent.model_id or "", blank="The active model", block=True, grouped=True) }}{% endcall %}
+    {% call field("Model") %}{{ select("deployment_id", model_choices, selected=(agent.deployment_id or "")|string, blank="The active model", block=True, grouped=True) }}{% endcall %}
     <div class="grid grid-cols-2 gap-3">
       {% call field("Temperature") %}{{ text_input("temperature", agent.temperature, placeholder="Default") }}{% endcall %}
       {% call field("Max tokens") %}{{ text_input("max_tokens", agent.max_tokens, placeholder="Default", autofocus=(focus == "max_tokens")) }}{% endcall %}

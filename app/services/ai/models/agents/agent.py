@@ -7,6 +7,7 @@ from sqlmodel import Field, Relationship, SQLModel
 
 from app.core.time import utcnow
 
+from ..llm.llm_deployment import LLMDeployment
 from .agent_tool import AgentTool
 from .tool import Tool
 
@@ -17,9 +18,11 @@ class Agent(SQLModel, table=True):
 
     Agents are the AI service's default architecture: every chat request
     resolves an agent (the seeded ``assistant`` by default) and hydrates
-    the runtime from this row. ``model_id`` is a plain catalog reference
-    (NOT a foreign key, matching ``llm_usage``: the catalog is ETL-synced
-    and rows churn); ``None`` means "use the service's active model".
+    the runtime from this row. ``deployment`` is what it runs on: one
+    model and the provider serving it (a deployment is updated in place by
+    the catalog sync, never replaced), so the chat can stay on a local
+    model while a background agent runs on a hosted one. ``None`` means
+    "use the service's active model".
     """
 
     __tablename__ = "agent"
@@ -29,7 +32,9 @@ class Agent(SQLModel, table=True):
     name: str
     description: str | None = None
     category: str | None = None
-    model_id: str | None = Field(default=None, index=True)
+    deployment_id: int | None = Field(
+        default=None, foreign_key="llm_deployment.id", index=True
+    )
     system_prompt: str
     temperature: float = Field(default=0.7)
     max_tokens: int = Field(default=1000)
@@ -57,3 +62,4 @@ class Agent(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
     tools: list[Tool] = Relationship(link_model=AgentTool)
+    deployment: LLMDeployment | None = Relationship()

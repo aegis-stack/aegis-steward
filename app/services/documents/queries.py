@@ -5,8 +5,10 @@ labels and totals over them. Writes stay in ``service.py``.
 from __future__ import annotations
 
 from datetime import date, datetime, time
+from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import exists, func
+from sqlalchemy.orm import aliased
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -98,6 +100,11 @@ async def documents_by_ids(
     return {row.id: row for row in (await db.exec(query)).all() if row.id is not None}
 
 
+def _has_tag(label: Any) -> Any:
+    """This document carries a tag whose label matches ``label``."""
+    return exists().where(DocumentTag.document_id == Document.id, label)
+
+
 async def documents_page(
     db: AsyncSession,
     *,
@@ -106,38 +113,47 @@ async def documents_page(
     tag: str | None = None,
     channel: str | None = None,
     include_superseded: bool = False,
+    title: str | None = None,
+    untagged: str | None = None,
     page: int = 1,
     page_size: int = 50,
 ) -> tuple[list[Document], int]:
     """A page of live documents, newest first, plus the total.
 
+    ``title`` is a case-insensitive part of the title; ``untagged`` leaves
+    out documents carrying any tag that starts with it (no party on them).
+    Both narrow before the page is cut, so the total counts what matched.
+
     By default only the head of each version chain is listed: a
     document another live document supersedes is reachable through
     that one, not beside it.
     """
-    query = select(Document).where(Document.deleted_at.is_(None))
-    count_query = (
-        select(func.count()).select_from(Document).where(Document.deleted_at.is_(None))
-    )
+    # One list of conditions for the page and its count: a filter on one
+    # and not the other is a total that lies. Tags and versions are asked
+    # per document (EXISTS, on their indexes), never as an IN over every
+    # tag or every version on the shelf.
+    where: list[Any] = [Document.deleted_at.is_(None)]
     if owner_user_id is not None:
-        query = query.where(Document.owner_user_id == owner_user_id)
-        count_query = count_query.where(Document.owner_user_id == owner_user_id)
+        where.append(Document.owner_user_id == owner_user_id)
     if kind is not None:
-        query = query.where(Document.kind == kind)
-        count_query = count_query.where(Document.kind == kind)
+        where.append(Document.kind == kind)
     if tag is not None:
-        tagged = select(DocumentTag.document_id).where(DocumentTag.label == tag)
-        query = query.where(Document.id.in_(tagged))
-        count_query = count_query.where(Document.id.in_(tagged))
+        where.append(_has_tag(DocumentTag.label == tag))
     if channel is not None:
-        query = query.where(Document.channel == channel)
-        count_query = count_query.where(Document.channel == channel)
+        where.append(Document.channel == channel)
+    if title:
+        where.append(col(Document.title).ilike(f"%{title}%"))
+    if untagged is not None:
+        where.append(~_has_tag(col(DocumentTag.label).startswith(untagged)))
     if not include_superseded:
-        replaced = select(Document.supersedes_id).where(
-            Document.supersedes_id.is_not(None), Document.deleted_at.is_(None)
+        newer = aliased(Document)
+        where.append(
+            ~exists().where(
+                newer.supersedes_id == Document.id, newer.deleted_at.is_(None)
+            )
         )
-        query = query.where(Document.id.not_in(replaced))
-        count_query = count_query.where(Document.id.not_in(replaced))
+    query = select(Document).where(*where)
+    count_query = select(func.count()).select_from(Document).where(*where)
     total = (await db.exec(count_query)).one()
     rows = (
         await db.exec(

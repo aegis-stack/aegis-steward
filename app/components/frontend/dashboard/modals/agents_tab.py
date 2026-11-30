@@ -26,6 +26,7 @@ from app.components.frontend.controls.form_fields import (
 from app.components.frontend.controls.snack_bar import ErrorSnackBar
 from app.components.frontend.controls.status_dot import status_dot
 from app.components.frontend.theme import AegisTheme as Theme
+from app.core.formatting import runs_on_label
 
 from .base_popup import BasePopup
 
@@ -38,7 +39,7 @@ def agent_row_cells(agent: dict[str, Any]) -> list[str]:
     """Text cells for one agent row: name, model, tools, modules (pure)."""
     return [
         agent.get("name", agent.get("slug", "")),
-        agent.get("model_id") or "active default",
+        runs_on_label(agent.get("model_id"), agent.get("provider")) or "active default",
         str(len(agent.get("tools", []))),
         str(len(agent.get("context_modules", []))),
     ]
@@ -49,7 +50,7 @@ def agent_edit_payload(
     name: str,
     description: str,
     category: str,
-    model_id: str,
+    deployment_id: str,
     temperature: float,
     max_tokens: str,
     system_prompt: str,
@@ -57,14 +58,14 @@ def agent_edit_payload(
 ) -> dict[str, Any]:
     """Form values -> PATCH payload (pure). Raises ValueError on bad numbers.
 
-    Empty model_id means "use the service's active model" (stored NULL);
-    empty description/category store NULL.
+    Empty deployment_id means "use the service's active model" (stored
+    NULL); empty description/category store NULL.
     """
     return {
         "name": name.strip(),
         "description": description.strip() or None,
         "category": category.strip() or None,
-        "model_id": model_id.strip() or None,
+        "deployment_id": int(deployment_id) if deployment_id.strip() else None,
         "temperature": round(float(temperature), 2),
         "max_tokens": int(max_tokens),
         "system_prompt": system_prompt,
@@ -86,19 +87,21 @@ def category_options(
 
 
 def model_options(
-    models: list[dict[str, Any]] | None, current: str | None
+    models: list[dict[str, Any]] | None, agent: dict[str, Any]
 ) -> list[tuple[str, str]]:
-    """Dropdown options: active-default sentinel + catalog + current pin."""
-    options: list[tuple[str, str]] = [(ACTIVE_DEFAULT_KEY, ACTIVE_DEFAULT_LABEL)]
-    ids: list[str] = []
+    """Dropdown options: active-default sentinel, then each catalog model's
+    deployment as "model · vendor" (its id the value), the agent's own kept
+    first when the catalog no longer lists it."""
+    options: dict[str, str] = {}
     for model in models or []:
-        model_id = model.get("model_id")
-        if model_id and model_id not in ids:
-            ids.append(model_id)
-    if current and current not in ids:
-        ids.insert(0, current)
-    options.extend((model_id, model_id) for model_id in ids)
-    return options
+        if model.get("deployment_id") and model.get("model_id"):
+            label = runs_on_label(model["model_id"], model.get("vendor"))
+            options.setdefault(str(model["deployment_id"]), label)
+    current = agent.get("deployment_id")
+    if current and str(current) not in options:
+        label = runs_on_label(agent.get("model_id"), agent.get("provider"))
+        options = {str(current): label or str(current), **options}
+    return [(ACTIVE_DEFAULT_KEY, ACTIVE_DEFAULT_LABEL), *options.items()]
 
 
 class AgentEditPopup(BasePopup):
@@ -128,7 +131,7 @@ class AgentEditPopup(BasePopup):
         self._model_id = FormDropdown(
             "Model",
             options=models,
-            value=agent.get("model_id") or ACTIVE_DEFAULT_KEY,
+            value=str(agent.get("deployment_id") or ACTIVE_DEFAULT_KEY),
             variant="pulse",
             max_menu_height=320,
         )
@@ -286,7 +289,7 @@ class AgentEditPopup(BasePopup):
                 name=self._name.value,
                 description=self._description.value,
                 category=self._category.value,
-                model_id="" if raw_model == ACTIVE_DEFAULT_KEY else raw_model,
+                deployment_id="" if raw_model == ACTIVE_DEFAULT_KEY else raw_model,
                 temperature=float(self._temperature.value or 0.0),
                 max_tokens=self._max_tokens.value,
                 system_prompt=self._system_prompt.value,
@@ -394,7 +397,7 @@ class AgentsTab(ft.Container):
             self.page,
             agent,
             categories=category_options(self._agents, agent.get("category")),
-            models=model_options(self._model_catalog, agent.get("model_id")),
+            models=model_options(self._model_catalog, agent),
             on_saved=self._load_agents,
         )
         self.page.overlay.append(popup)

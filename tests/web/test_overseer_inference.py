@@ -304,6 +304,20 @@ async def test_a_refused_load_stays_on_the_row(
     assert rows["llama3.1:8b"]["state"] == {"label": "Load failed", "tone": "error"}
 
 
+def test_a_loaded_model_says_its_warm_up_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Loaded, then minutes reading the chat's opening: the row says how
+    far, under Loaded, while the warm-up reads (``ai.warming``)."""
+    monkeypatch.setattr(overseer_inference, "_moving", {})
+    monkeypatch.setattr(overseer_inference, "_failed", {})
+    said = {"qwen2.5:7b": "warming up · prefill 42% · 14,336 / 33,828"}
+    rows = {r["model"]: r for r in overseer_inference.model_rows(SERVING, said)}
+    state = rows["qwen2.5:7b"]["state"]
+    assert state["label"].startswith("Loaded") and state["sub"] == said["qwen2.5:7b"]
+    assert "sub" not in rows["llama3.1:8b"]["state"]
+
+
 def test_a_failure_the_server_contradicts_gives_way(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

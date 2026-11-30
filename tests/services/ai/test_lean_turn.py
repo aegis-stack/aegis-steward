@@ -15,6 +15,7 @@ import pytest
 from app.services.ai.domains.chat import agent_loader
 from app.services.ai.domains.chat.readings import Reading
 from app.services.ai.domains.chat.user_memory import UserContext
+from app.services.ai.domains.llm.config import AIServiceConfig
 from app.services.ai.models import AIProvider, Conversation
 from app.services.ai.service import turn
 from app.services.ai.service.prompt import HISTORY_CHAR_BUDGET_MIN
@@ -64,7 +65,7 @@ async def _built(
     config = replace(
         agent_loader.default_agent_config(), context_modules=("finance_changes",)
     )
-    ai = SimpleNamespace(config=SimpleNamespace(model="m"))
+    ai = SimpleNamespace(config=AIServiceConfig(provider=AIProvider.OPENAI, model="m"))
     ai._prepare_agent_and_context = prepare
     setup = await turn.TurnMixin._build_turn(
         ai,  # type: ignore[arg-type]

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
         AgentConfig,
         agent_capabilities,
         resolve_agent,
+        runs_on,
     )
     from app.services.ai.domains.chat.agent_registry import (
         AgentNotFoundError,
@@ -76,6 +77,7 @@ if TYPE_CHECKING:
         list_user_facts,
         update_user_fact,
     )
+    from app.services.ai.domains.chat.warm import enqueue_warm, keep_warm, warm_chat
     from app.services.ai.domains.llm import active_model
     from app.services.ai.domains.llm.base import ProviderError as ProviderSetupError
     from app.services.ai.domains.llm.config import get_ai_config
@@ -129,7 +131,13 @@ if TYPE_CHECKING:
         recent_model_ids,
         usage_by_model,
     )
-    from app.services.ai.domains.llm.waiting import waiting_reason, watch_prefill
+    from app.services.ai.domains.llm.waiting import (
+        Warming,
+        waiting_reason,
+        warming,
+        warming_label,
+        watch_prefill,
+    )
     from app.services.ai.domains.llm.writer import write, writer
     from app.services.ai.domains.spend import queries as spend_queries
     from app.services.ai.domains.spend import report as spend_report
@@ -195,7 +203,11 @@ if TYPE_CHECKING:
         to_spoken,
     )
     from app.services.ai.domains.voice.tts.service import unsaid
-    from app.services.ai.jobs import fold_conversation_job, read_photo_job
+    from app.services.ai.jobs import (
+        fold_conversation_job,
+        read_photo_job,
+        warm_chat_job,
+    )
     from app.services.ai.models import (
         AIProvider,
         MessageRole,

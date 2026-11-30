@@ -334,21 +334,16 @@ async def _cataloged(
     """A model ``org`` serves (llama.cpp unless named), in the catalog;
     ``tools`` and ``output`` (its output limit) are what its deployment
     says (no deployment where neither is given)."""
-    from app.services.ai.models.llm import LargeLanguageModel, LLMDeployment, LLMOrg
+    from tests._deployments import cataloged, deployment
 
-    local = LLMOrg(slug=org, name=org)
-    session.add(local)
-    await session.flush()
-    model = LargeLanguageModel(
-        model_id=model_id, title=model_id, mode=mode, served_by_org_id=local.id
-    )
-    session.add(model)
-    await session.flush()
-    if tools is not None or output is not None:
+    if tools is None and output is None:  # no deployment: the model alone
+        session.add(cataloged(model_id, org, mode=mode))
+    else:
         session.add(
-            LLMDeployment(
-                llm_id=model.id,
-                org_id=local.id,
+            deployment(
+                model_id,
+                org,
+                mode=mode,
                 function_calling=bool(tools),
                 output_max_tokens=output or 4096,
             )

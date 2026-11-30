@@ -25,6 +25,7 @@ from app.services.ai.models.agents import (
     ContextModuleEntry,
 )
 from app.services.ai.models.conversation import ConversationStats
+from app.services.ai.models.llm.llm_deployment import LLMDeployment
 from app.services.ai.models.sentiment import SentimentAnalysis
 from app.services.shared.queries import within
 
@@ -244,11 +245,25 @@ async def recent_negative_sentiments(
 # --- Agents, context modules, user memory (async) -----------------------
 
 
+# An agent row as every reader takes it: its tools, and what it runs on
+# (the deployment's model and the org serving it, ``runs_on``).
+_AGENT_LOADS = (
+    selectinload(Agent.tools),  # type: ignore[arg-type]
+    selectinload(Agent.deployment).selectinload(LLMDeployment.llm),  # type: ignore[arg-type]
+    selectinload(Agent.deployment).selectinload(LLMDeployment.org),  # type: ignore[arg-type]
+)
+
+
 async def agent_by_slug(session: AsyncSession, slug: str) -> Agent | None:
-    """The agent row with its tools loaded."""
+    """The agent row with its tools and deployment loaded, read afresh: an
+    update reads the row back through here, and a deployment it changed
+    must not come back as the one already in the session."""
     return (
         await session.exec(
-            select(Agent).where(Agent.slug == slug).options(selectinload(Agent.tools))  # type: ignore[arg-type]
+            select(Agent)
+            .where(Agent.slug == slug)
+            .options(*_AGENT_LOADS)
+            .execution_options(populate_existing=True)
         )
     ).first()
 
@@ -262,7 +277,7 @@ async def agent_and_parent(
         await session.exec(
             select(Agent)
             .where(or_(Agent.slug == slug, Agent.slug == parent_slug))
-            .options(selectinload(Agent.tools))  # type: ignore[arg-type]
+            .options(*_AGENT_LOADS)
         )
     ).all()
     by_slug = {row.slug: row for row in rows}
@@ -293,9 +308,7 @@ async def all_agents(session: AsyncSession) -> Sequence[Agent]:
     """Every agent, tools loaded, ordered by slug."""
     return (
         await session.exec(
-            select(Agent)
-            .options(selectinload(Agent.tools))  # type: ignore[arg-type]
-            .order_by(Agent.slug)  # type: ignore[arg-type]
+            select(Agent).options(*_AGENT_LOADS).order_by(Agent.slug)  # type: ignore[arg-type]
         )
     ).all()
 

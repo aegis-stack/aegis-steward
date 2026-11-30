@@ -28,6 +28,7 @@ from app.services.finance.models import (
 )
 from app.services.finance.seeds import demo_seed
 from app.services.finance.service import FinanceService
+from tests._deployments import deployment
 
 OWNER = 1
 
@@ -714,7 +715,7 @@ class TestFixtures:
         ).one()
         assert agent.context_modules == [module.slug]
         assert module.fetch_function == analyst.SNAPSHOT_MODULE_SLUG
-        assert agent.model_id is None  # follows the service's configured model
+        assert agent.deployment_id is None  # follows the service's configured model
 
     @pytest.mark.queryspy(threshold=3)  # seeds, then reads the rows back
     def test_the_voice_agent_extends_the_chat_agent(self, db_session: Session) -> None:
@@ -733,7 +734,7 @@ class TestFixtures:
         assert voice.extends == FINANCE_CHAT_AGENT_SLUG
         assert voice.context_modules == []
         assert voice.tools == []
-        assert voice.model_id is None  # follows the active model (see seeds)
+        assert voice.deployment_id is None  # follows the active model (see seeds)
 
     @pytest.mark.queryspy(threshold=5)  # seeds twice, reads the agent back
     def test_second_run_adds_nothing(self, db_session: Session) -> None:
@@ -894,7 +895,10 @@ class TestFixtures:
             select(Agent).where(Agent.slug == analyst.ANALYST_AGENT_SLUG)
         ).one()
         agent.system_prompt = "Be extremely terse."
-        agent.model_id = "qwen2.5:7b"
+        made = deployment("qwen2.5:7b", "ollama")
+        db_session.add(made)
+        db_session.flush()
+        agent.deployment_id = made.id
         db_session.add(agent)
         db_session.commit()
 
@@ -904,7 +908,7 @@ class TestFixtures:
             select(Agent).where(Agent.slug == analyst.ANALYST_AGENT_SLUG)
         ).one()
         assert reloaded.system_prompt == "Be extremely terse."
-        assert reloaded.model_id == "qwen2.5:7b"
+        assert reloaded.deployment_id == made.id
 
 
 class TestFormulaicReport:

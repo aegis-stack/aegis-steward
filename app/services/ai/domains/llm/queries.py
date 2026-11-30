@@ -183,10 +183,10 @@ async def catalog_models(
     limit: int | None = None,
     released_after: date | None = None,
     mode: str | None = "chat",
-) -> list[tuple[LargeLanguageModel, bool | None]]:
-    """Catalog rows newest-first with both orgs loaded, each with whether
-    its serving org's deployment calls tools (None where none says), read
-    in the same statement.
+) -> list[tuple[LargeLanguageModel, bool | None, int | None]]:
+    """Catalog rows newest-first with both orgs loaded, each with its
+    serving org's deployment (None where there is none): whether it calls
+    tools, and its id (what an agent runs on). Read in the same statement.
 
     ``vendor`` is a substring match, ``vendors`` an exact whitelist.
     ``released_after`` keeps models released on or after that day; an
@@ -198,7 +198,7 @@ async def catalog_models(
     vendor's fresh catalog starve the others.
     """
     stmt = (
-        select(LargeLanguageModel, LLMDeployment.function_calling)
+        select(LargeLanguageModel, LLMDeployment.function_calling, LLMDeployment.id)
         .join(LLMOrg, LargeLanguageModel.served_by_org_id == LLMOrg.id)
         .outerjoin(
             LLMDeployment,
@@ -237,7 +237,10 @@ async def catalog_models(
     )
     if limit is not None:
         stmt = stmt.limit(limit)
-    return [(model, tools) for model, tools in (await session.exec(stmt)).all()]
+    return [
+        (model, tools, deployment_id)
+        for model, tools, deployment_id in (await session.exec(stmt)).all()
+    ]
 
 
 async def latest_prices_by_llm_ids(

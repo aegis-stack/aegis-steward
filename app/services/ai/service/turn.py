@@ -22,6 +22,7 @@ from app.services.ai.domains.chat.user_memory import (
     memory_user,
 )
 from app.services.ai.models import Conversation
+from app.services.ai.models.provider_names import LOCAL_PROVIDERS
 from app.services.ai.service.prompt import (
     HISTORY_CHAR_BUDGET_MIN,
     PromptMixin,
@@ -99,16 +100,12 @@ class TurnMixin(PromptMixin):
         )
         memory_context = known.memory
 
-        # History budget scales with the EFFECTIVE model for this
-        # request (the agent's pin wins over the active default).
+        # What this turn runs on: the agent's deployment, else the active
+        # model. The history budget scales with it.
         from app.services.ai.domains.llm.catalog import context_window_for
 
-        effective_model = (
-            agent_config.model_id
-            if agent_config is not None and agent_config.model_id
-            else self.config.model
-        )
-        context_window = await context_window_for(effective_model)
+        runs_on = self.config.for_agent(agent_config)
+        context_window = await context_window_for(runs_on.model)
         history_budget = (
             HISTORY_CHAR_BUDGET_MIN if lean else history_char_budget(context_window)
         )
@@ -131,7 +128,10 @@ class TurnMixin(PromptMixin):
             admin=admin,
         ):
             agent_modules_context = await render_context_modules(
-                agent_config.context_modules, user_id=user_id, subject=subject
+                agent_config.context_modules,
+                user_id=user_id,
+                subject=subject,
+                local=runs_on.provider in LOCAL_PROVIDERS,
             )
 
         # What this turn alone brings, beside the question

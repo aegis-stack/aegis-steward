@@ -279,11 +279,14 @@ class DocumentService:
         tag: str | None = None,
         channel: str | None = None,
         include_superseded: bool = False,
+        title: str | None = None,
+        untagged: str | None = None,
         page: int = 1,
         page_size: int = 50,
     ) -> tuple[list[Document], int]:
         """A page of live documents, newest first, plus the total. Heads of
-        version chains only unless ``include_superseded``."""
+        version chains only unless ``include_superseded``; ``title`` and
+        ``untagged`` as ``queries.documents_page``."""
         return await queries.documents_page(
             self.db,
             owner_user_id=owner_user_id,
@@ -291,6 +294,8 @@ class DocumentService:
             tag=tag,
             channel=channel,
             include_superseded=include_superseded,
+            title=title,
+            untagged=untagged,
             page=page,
             page_size=page_size,
         )
