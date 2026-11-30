@@ -341,7 +341,7 @@ def validate_provider_support(provider: AIProvider) -> bool:
     try:
         _get_model_class(provider)
         return True
-    except (ProviderError, ImportError):
+    except ProviderError, ImportError:
         return False
 
 

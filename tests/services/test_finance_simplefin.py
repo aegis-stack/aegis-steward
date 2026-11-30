@@ -978,7 +978,8 @@ async def test_the_scheduled_sync_reaches_a_simplefin_household(
         await db.commit()
         row_id = row.id
     try:
-        await jobs.finance_sync_connections_job()
+        for owner in await jobs.finance_sync_connections_job():
+            await jobs.finance_sync_connections_for(owner)
     finally:
         async with get_async_session() as db:
             stored = await db.get(FinanceConnection, row_id)

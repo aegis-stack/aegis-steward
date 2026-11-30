@@ -122,8 +122,8 @@ def context_module_definitions() -> tuple[dict[str, Any], ...]:
 def analyst_agent_definition() -> dict[str, Any]:
     """The seed row for the finance analyst agent.
 
-    ``model_id`` is None so the agent follows whatever model the AI service is
-    configured with. Point it at one pulled Ollama tag by setting that column.
+    It pins no model, so it follows whatever model the AI service is
+    configured with; pick one for it in the agent's settings.
     """
     return {
         "slug": ANALYST_AGENT_SLUG,

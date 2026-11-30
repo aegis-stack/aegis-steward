@@ -6,7 +6,10 @@ assembles them imports those sub-routers - so it cannot be the one
 holding the singleton.
 """
 
+from fastapi import Depends, HTTPException, status
+
 from app.core.config import settings
+from app.models.user import User
 from app.services.ai.service import (
     AIService,
     ChatAttachment,
@@ -14,6 +17,11 @@ from app.services.ai.service import (
     keeps_pastes,
     lift_turn,
 )
+from app.services.auth.deps import get_optional_user
+
+# Who a chat API request is: the signed-in member, never a guest (a
+# visitor of the chat mounts that take guests, ``auth[guest]``).
+Caller = User | None
 
 ai_service = AIService(settings)
 
@@ -35,3 +43,26 @@ async def lifted_turn(
 
     async with get_async_session() as session:
         return await lift_turn(session, message, attachments, user_id, owner_user_id)
+
+
+def own_user(named: str, caller: Caller) -> str:
+    """Whose turn, history and cards a request reaches: with sign-in on, the
+    signed-in member's own, whatever ``user_id`` it names; nobody signed in
+    (a guest included) reaches none. With sign-in off there is one user, and
+    the name a client gives stands."""
+    if not settings.AUTH_ENABLED:
+        return named
+    if caller is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Not signed in")
+    return str(caller.id)
+
+
+async def request_user(
+    user_id: str = "api-user", caller: Caller = Depends(get_optional_user)
+) -> str:
+    """``own_user`` for a route that names its user in the query string."""
+    return own_user(user_id, caller)
+
+
+# The member a route's body names its user for (``own_user``).
+signed_in = get_optional_user

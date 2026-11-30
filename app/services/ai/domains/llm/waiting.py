@@ -189,7 +189,7 @@ class _Teed(httpx.AsyncByteStream):
             self._seen.cache = int(said["cache"])
             self._seen.processed = int(said["processed"])
             self._seen.time_ms = int(said["time_ms"])
-        except (ValueError, KeyError, TypeError):
+        except ValueError, KeyError, TypeError:
             return  # a line it cannot read says nothing; the answer goes on
 
     async def aclose(self) -> None:

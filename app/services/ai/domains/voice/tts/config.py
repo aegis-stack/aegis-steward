@@ -18,7 +18,6 @@ from ..models import (
     DEFAULT_TTS_VOICES,
     TTS_KEYS,
     TTSProvider,
-    not_installed,
     server_url,
     unserved,
 )
@@ -97,9 +96,7 @@ class TTSConfig(BaseModel):
                     f"Missing API key for {self.provider.value}. "
                     f"Set {key_name} environment variable."
                 )
-        if refused := not_installed(self.provider) or unserved(
-            self.provider, self.server_url
-        ):
+        if refused := unserved(self.provider, self.server_url):
             errors.append(refused)
 
         return errors

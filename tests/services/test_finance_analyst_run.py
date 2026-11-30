@@ -460,6 +460,21 @@ class TestSchedulerRegistration:
 
         assert "finance_analyst_note" not in {job.id for job in service_jobs()}
 
+    def test_each_owner_is_a_task_of_its_own(self) -> None:
+        """Every finance job works per owner, so each is a sweep: one
+        owner's slow model or failing bank holds up none of the others."""
+        from app.core.schedule import service_jobs
+
+        # Steward's own jobs, not yet split per owner.
+        whole = {
+            "finance_budget_close",
+            "finance_file_blank_rows",
+            "finance_bill_due_email",
+            "finance_plan_check",
+        }
+        finance = [job for job in service_jobs() if job.app_service == "finance"]
+        assert finance and all(job.each for job in finance if job.id not in whole)
+
 
 class TestFixturesReachTheRegistry:
     @pytest.mark.queryspy(threshold=3)  # seeds, then reads the rows back

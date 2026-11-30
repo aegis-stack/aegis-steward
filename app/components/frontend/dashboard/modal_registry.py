@@ -69,7 +69,7 @@ def modal_registry() -> dict[str, type[ft.Container]]:
         ComponentName.DATABASE: DatabaseDetailDialog,
         ComponentName.INGRESS: IngressDetailDialog,
         ComponentName.SECRETS: SecretsDetailDialog,
-        ComponentName.OLLAMA: InferenceDetailDialog,
+        ComponentName.INFERENCE: InferenceDetailDialog,
         ComponentName.CACHE: RedisDetailDialog,
         ComponentName.SCHEDULER: SchedulerDetailDialog,
         ComponentName.WORKER: WorkerDetailDialog,

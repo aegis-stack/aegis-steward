@@ -19,7 +19,10 @@ from app.components.backend.api.ai.service import ai_service
 from app.components.web_frontend import chat_surface
 from app.components.web_frontend.chat_surface import ChatSurface
 from app.components.web_frontend.rendering import templates
-from app.components.web_frontend.routes.partials.chat_surface import chat_router
+from app.components.web_frontend.routes.partials.chat_surface import (
+    chat_router,
+    live_sockets,
+)
 from app.services.ai.domains.chat.attachments import MAX_ATTACHMENT_BYTES, composer
 from app.services.ai.domains.chat.page_actions import page_action
 from app.services.ai.models import (
@@ -92,8 +95,12 @@ def turns(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
             timestamp=datetime.now(UTC),
         )
 
-    async def get_conversation(conversation_id: str) -> Conversation | None:
-        return STORED.get(conversation_id)
+    async def get_conversation(
+        conversation_id: str, user_id: str | None = None
+    ) -> Conversation | None:
+        found = STORED.get(conversation_id)
+        owned = found and user_id in (None, found.metadata.get("user_id"))
+        return found if owned else None
 
     async def list_conversations(
         user_id: str, surface: str | None = None, subject: str | None = None
@@ -259,6 +266,31 @@ def test_a_mount_may_take_calls_without_the_operator_controls(
         assert "data-call-engine" not in drawer and "data-call-cost" not in drawer
 
 
+def test_a_mount_speaks_where_voice_is_installed_unless_it_says_not() -> None:
+    assert chat_surface.speaks(MOUNT) is chat_surface.HAS_VOICE
+    assert chat_surface.speaks(replace(MOUNT, speech=False)) is False
+
+
+def test_a_mount_may_leave_speech_out(turns: list[dict[str, Any]]) -> None:
+    """Hearing a turn and saying one are paid per use: a mount whose users
+    spend from a budget that does not count them leaves both out
+    (``speech``), the microphone, read-aloud and their routes."""
+    quiet = replace(MOUNT, speech=False)
+
+    async def bind_quiet(request: Request) -> ChatSurface:
+        return replace(quiet, user=request.headers["x-user"], subject="3")
+
+    app = FastAPI()
+    app.include_router(chat_router(replace(quiet, bind=bind_quiet), allow))
+    client = TestClient(app, headers={"x-user": "7", "x-project": "3"})
+
+    drawer = client.get("/chat/drawer").text
+    assert "Yes." in drawer
+    assert 'id="chat-mic"' not in drawer and "/speech" not in drawer
+    assert client.get("/chat/speech/say", params={"text": "hi"}).status_code == 404
+    assert client.post("/chat/speech/transcripts").status_code in (404, 405)
+
+
 @pytest.mark.skipif(not chat_surface.PERSISTED, reason="no queue without a database")
 def test_a_mount_whose_agent_only_reads_has_no_approvals(
     turns: list[dict[str, Any]], client: TestClient
@@ -283,6 +315,22 @@ def test_a_mount_may_count_the_quiet_on_a_call_its_own_way(
     app.include_router(chat_router(replace(MOUNT, idle_seconds=20), allow))
     drawer = TestClient(app, headers={"x-user": "7"}).get("/chat/drawer").text
     assert json.loads(one(drawer, "#chat-mic").get("data-voice"))["idle"] == 20
+
+
+@pytest.mark.skipif(not chat_surface.HAS_VOICE, reason="no voice, no calls")
+def test_a_mount_that_takes_calls_but_does_not_speak_still_runs_its_calls(
+    turns: list[dict[str, Any]],
+) -> None:
+    """Calls are their own switch from speech: the phone still carries how
+    the call counts its quiet, and the page can say the microphone is
+    blocked, with no microphone of its own for a spoken turn."""
+    quiet = replace(MOUNT, calls=True, speech=False, idle_seconds=20)
+    app = FastAPI()
+    app.include_router(chat_router(quiet, allow))
+    drawer = TestClient(app, headers={"x-user": "7"}).get("/chat/drawer").text
+    assert json.loads(one(drawer, "#chat-live").get("data-voice"))["idle"] == 20
+    one(drawer, '#chat-mic-states [data-state="denied"]')
+    none(drawer, "#chat-mic")
 
 
 def test_a_bound_mount_gives_its_operators_the_controls_and_no_one_else(
@@ -361,3 +409,21 @@ def test_a_pages_markup_takes_its_targets_from_the_declaration() -> None:
     assert section.get("data-page-target") is not None
     with pytest.raises(KeyError):
         templates.env.from_string(source).render(page=LANDING, part="pricing")
+
+
+def test_a_mount_takes_its_calls_on_its_own_socket() -> None:
+    """Under the mount's path, outside its page guard (a socket has no
+    request for one to read): the call's own guard runs instead."""
+    sockets = live_sockets(MOUNT, allow)
+    if not (chat_surface.HAS_VOICE and chat_surface.PERSISTED):
+        assert sockets is None
+        return
+    assert sockets is not None
+    assert [route.path for route in sockets.routes] == ["/chat/live/ws"]
+
+
+def test_an_install_without_voice_has_no_socket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(chat_surface, "HAS_VOICE", False)
+    assert live_sockets(MOUNT, allow) is None

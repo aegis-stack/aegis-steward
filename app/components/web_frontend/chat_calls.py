@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 
 from app.components.web_frontend import chat_models as models
 from app.core.model_picker import (
+    NO_MATCH,
     filter_models,
     is_local_model,
     newest_first,
@@ -34,11 +35,13 @@ ONE, CHAIN = "one", "chain"
 MODES = {ONE: "One model", CHAIN: "Hear → think → speak"}
 HEARS, THINKS, SPEAKS = "hears", "thinks", "speaks"
 SLOTS = {HEARS: "Hears", THINKS: "Thinks", SPEAKS: "Speaks"}
+# What a pick of each part does: its list's rows carry ``data-<verb>-model``
+# and post to ``<verb>s`` (Thinks picks the model calls run on).
+VERBS = {HEARS: "hear", THINKS: "call", SPEAKS: "speak"}
 # What a row or a part shows of where it runs.
 LOCAL = {"label": "Local", "tone": "ok"}
 CLOUD = {"label": "Cloud", "tone": "warn"}
 PICK = "Pick a model below"  # a part with no model yet
-NO_MATCH = "No models match."
 NO_LIVE = (
     "No live model can be reached: a call needs an OpenAI or Google key "
     "with a realtime model in the catalog."
@@ -48,6 +51,7 @@ NO_THINKER = (
     "local model in the inference engine and sync the catalog "
     "(llm sync --source local)."
 )
+NO_RUNNABLE = "None of these can run here: add a provider's key, or start its server."
 
 
 def where(local: bool) -> dict[str, str]:
@@ -84,6 +88,7 @@ async def view(
         live_engines,
     )
 
+    query = query.strip()
     # A dated snapshot and the id that follows the newest are one model.
     live = one_per_base(
         newest_first(await models.call_models()),
@@ -96,24 +101,13 @@ async def view(
     wait = await live_engines.first_word_ms(db, shown["model_id"]) if shown else None
     # The one in use leads: the list is long, and it is what you check.
     live.sort(key=lambda m: m is not on)
-    icons = await models.vendor_icons(live)
-    rows = [
-        models.picker_row(
-            m,
-            under_vendor=None,
-            icons=icons,
-            badges=[where(is_local_model(m))],
-            priced=m["kind"] == "realtime",
-        )
-        for m in live
-        if m["kind"] == kind
-    ]
+    listed = [m for m in live if m["kind"] == kind]
     modes = [
         {"label": label, "url": address(path, key), "active": key == mode}
         for key, label in MODES.items()
     ]
     if mode == ONE:
-        listing = slot == ONE or not shown or bool(query.strip())
+        listing = slot == ONE or not shown or bool(query)
         one = {
             "label": "Hears, thinks and speaks",
             "name": shown["title"] if shown else PICK,
@@ -137,58 +131,44 @@ async def view(
             )
             if shown
             else None,
-            **_listed(rows, query, NO_LIVE),
+            **_listed(await _call_rows(listed) if listing else [], query, NO_LIVE),
             "search": {"mode": mode, "slot": ONE},
             "post": f"{path}/calls",
             "current": shown["model_id"] if shown else None,
             "mark": "data-call-model",
         }
-    listing = slot in SLOTS or not shown or bool(query.strip())
+    listing = slot in SLOTS or not shown or bool(query)
     slot = slot if slot in SLOTS else THINKS
     heard = call_setup.hears(settings)
     spoken = call_setup.speaks(voice, settings)
-    thinks = {
-        "name": shown["title"] if shown else PICK,
-        "badges": [where(is_local_model(shown))] if shown else [],
-        "note": "",
-    }
     parts = {
         HEARS: {"name": heard.name, "badges": [where(heard.local)], "note": ""},
-        THINKS: thinks,
+        THINKS: {
+            "name": shown["title"] if shown else PICK,
+            "badges": [where(is_local_model(shown))] if shown else [],
+            "note": "",
+        },
         SPEAKS: {
             "name": spoken.name,
             "badges": [where(spoken.local)],
             "note": spoken.note,
         },
     }
-    # Each part's list: its rows, where a pick posts, the mark a row
-    # carries, and the one in use.
-    # Only the open one is built: a server of its is asked once whether it
-    # answers (``_unanswered``).
-    out = await _unanswered(slot)
-    lists: dict[
-        str, Callable[[], tuple[list[dict[str, Any]], str, str, str | None]]
-    ] = {
-        HEARS: lambda: (
-            _rows(get_stt_models, get_stt_providers, out=out),
-            "hears",
-            "data-hear-model",
-            heard.model,
-        ),
-        THINKS: lambda: (
-            rows,
-            "calls",
-            "data-call-model",
-            shown["model_id"] if shown else None,
-        ),
-        SPEAKS: lambda: (
-            _rows(get_tts_models, get_tts_providers, out=out),
-            "speaks",
-            "data-speak-model",
-            spoken.model,
-        ),
-    }
-    listed, posts, mark, current = lists[slot]()
+    # The open part's list alone, and only while open: a server of its is
+    # asked whether it answers.
+    if slot == THINKS:
+        listed = await _call_rows(listed) if listing else []
+        current, empty = shown["model_id"] if shown else None, NO_THINKER
+    else:
+        catalog = (
+            (get_stt_models, get_stt_providers)
+            if slot == HEARS
+            else (get_tts_models, get_tts_providers)
+        )
+        listed = await _rows(*catalog) if listing else []
+        current = (heard if slot == HEARS else spoken).model
+        empty = NO_RUNNABLE
+    verb = VERBS[slot]
     return {
         "mode": mode,
         "modes": modes,
@@ -207,12 +187,28 @@ async def view(
         )
         if shown
         else None,
-        **_listed(listed, query, NO_THINKER),
+        **_listed(listed, query, empty),
         "search": {"mode": mode, "slot": slot},
-        "post": f"{path}/{posts}",
-        "mark": mark,
+        "post": f"{path}/{verb}s",
+        "mark": f"data-{verb}-model",
         "current": current,
     }
+
+
+async def _call_rows(live: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The models calls can run on, as rows (only for a list shown: their
+    icons are a read)."""
+    icons = await models.vendor_icons(live)
+    return [
+        models.picker_row(
+            m,
+            under_vendor=None,
+            icons=icons,
+            badges=[where(is_local_model(m))],
+            priced=m["kind"] == "realtime",
+        )
+        for m in live
+    ]
 
 
 def _opens(path: str, mode: str, key: str, open_: bool) -> dict[str, Any]:
@@ -244,7 +240,6 @@ def _speaking(voice: Any, engine: str, model: str | None = None) -> dict[str, An
 def _listed(rows: list[dict[str, Any]], query: str, empty: str) -> dict[str, Any]:
     """A list's rows narrowed to ``query``, and what it says when none are
     left: why there are none, or that none match."""
-    query = query.strip()
     return {
         "rows": filter_models(rows, query),
         "query": query,
@@ -252,43 +247,26 @@ def _listed(rows: list[dict[str, Any]], query: str, empty: str) -> dict[str, Any
     }
 
 
-async def _unanswered(slot: str) -> set[str]:
-    """A server of yours on the list shown (Hears, Speaks) while it does
-    not answer: Kokoro-FastAPI was picked while it was not running, and
-    the call ended on its first line (2026-11-21)."""
-    from app.core import speech_server
-    from app.core.config import settings
-    from app.services.ai.service import STTProvider, TTSProvider, server_url
-
-    served = {HEARS: STTProvider.HEARING_SERVER, SPEAKS: TTSProvider.LOCAL_SERVER}
-    provider = served.get(slot)
-    if provider is None:
-        return set()
-    url = server_url(provider, settings)
-    return set() if url and await speech_server.answers(url) else {provider.value}
-
-
-def _rows(
-    models: Callable[[], list[Any]],
-    providers: Callable[[], list[Any]],
-    out: set[str] | None = None,
+async def _rows(
+    models: Callable[[], list[Any]], providers: Callable[[], list[Any]]
 ) -> list[dict[str, Any]]:
-    """A part's models that can run here, as rows: one whose packages are
-    missing is left out (``uninstalled``): Parakeet was picked without
-    them, and the call's hearing failed on every turn (2026-11-21); so is
-    one whose provider is ``out`` (a server not answering)."""
-    from app.services.ai.service import uninstalled
+    """A part's models a call can use now (``can_run_now``), as rows, each
+    naming what runs it: Kokoro-FastAPI's model is "Kokoro"."""
+    from app.services.ai.service import can_run_now
 
-    local = {p.id for p in providers() if p.is_local}
+    listed = providers()
+    ok = await can_run_now(listed)
+    local = {p.id for p in listed if p.is_local}
+    names = {p.id: p.name for p in listed}
     return [
         {
             "model_id": m.id,
             "title": m.name,
-            "facts": "",
+            "facts": names[m.provider_id],
             "icon_name": None,
             "icon_url": None,
             "badges": [where(m.provider_id in local)],
         }
         for m in models()
-        if not uninstalled(m.provider_id) and m.provider_id not in (out or set())
+        if m.provider_id in ok
     ]

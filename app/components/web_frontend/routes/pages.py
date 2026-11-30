@@ -17,6 +17,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 
 from app.components.backend.api.auth.router import login as api_login
 from app.components.backend.api.auth.router import register as api_register
+from app.components.backend.api.auth.sessions import refused_sign_in
 from app.components.backend.api.deps import login_rate_limit, register_rate_limit
 from app.components.backend.security import honeypot
 from app.components.web_frontend.assets import (
@@ -26,10 +27,7 @@ from app.components.web_frontend.assets import (
     static_url,
 )
 from app.components.web_frontend.overseer_access import LOGIN, overseer_gate
-from app.components.web_frontend.rendering import (
-    refused_sign_in,
-    templates,
-)
+from app.components.web_frontend.rendering import templates
 from app.components.web_frontend.routes import overseer as overseer_routes
 from app.components.web_frontend.routes.partials import (
     overseer_ai as overseer_ai_partials,

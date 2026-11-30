@@ -22,14 +22,13 @@ from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
 
-from app.components.worker.pools import enqueue_task
 from app.core import edges, run_log
 from app.core.boot import apply_saved_overrides, release
 from app.core.config import settings
-from app.core.constants import ComponentName, QueueName
+from app.core.constants import ComponentName
 from app.core.db import db_session, engine, init_database
 from app.core.log import logger
-from app.core.schedule import service_jobs
+from app.core.schedule import fire_service_job, service_jobs
 from app.services.scheduler.execution_log import (
     cancel_stale_running_rows,
     prune_executions,
@@ -68,7 +67,7 @@ def _cleanup_stale_jobs() -> None:
                 if ":" in func_ref:
                     module_name = func_ref.split(":")[0]
                     __import__(module_name)
-            except ImportError, ModuleNotFoundError:
+            except (ImportError, ModuleNotFoundError):
                 stale_ids.append(job_id)
             except Exception:
                 pass
@@ -101,9 +100,10 @@ INTERVAL_ANCHOR = datetime(2000, 1, 1)
 _in_flight: dict[str, int] = {}
 
 
-async def scheduled_run(job_id: str, task_name: str) -> Any:
-    """One run of a scheduled job: its task enqueued
-    for the worker, which does the work.
+async def scheduled_run(job_id: str) -> Any:
+    """One run of a scheduled job (``ServiceJob.fire``): its task
+    queued for the worker, which does the work; a sweep run here, its
+    items queued for the worker.
 
     Bound as the history row ``record_job_started`` opened for it, so what
     the run logs (the hand-off, naming the task) is read from the
@@ -111,7 +111,7 @@ async def scheduled_run(job_id: str, task_name: str) -> Any:
     """
     execution_id = _in_flight.get(job_id)
     with run_log.bind_run(str(execution_id) if execution_id is not None else None):
-        return await enqueue_task(task_name, QueueName.SYSTEM)
+        return await fire_service_job(job_id)
 
 
 class StoredJobs(SQLAlchemyJobStore):
@@ -131,9 +131,10 @@ class StoredJobs(SQLAlchemyJobStore):
 def register_service_jobs(scheduler: AsyncIOScheduler) -> None:
     """Schedule every service job (``service_jobs``) as a ``scheduled_run``.
 
-    The scheduler only produces: each job is scheduled as an enqueue of its
-    task name onto the system queue, and a worker runs it. A manual run
-    repeats the stored call, so it lands on the worker too.
+    Each is stored as its id; ``ServiceJob.fire`` decides at run time
+    where it runs: a job's task queued for a worker, a sweep
+    (``ServiceJob.each``) here, a task per item queued. A manual run
+    repeats the stored call, so it lands where the schedule's would.
 
     A dev stack leaves out the ``server_only`` ones.
     """
@@ -147,7 +148,7 @@ def register_service_jobs(scheduler: AsyncIOScheduler) -> None:
             trigger["next_run_time"] = datetime.now(UTC)
         scheduler.add_job(
             scheduled_run,
-            args=[job.id, job.task_name],
+            args=[job.id],
             id=job.id,
             name=job.name,
             max_instances=1,

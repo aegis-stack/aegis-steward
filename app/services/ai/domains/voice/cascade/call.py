@@ -1,11 +1,19 @@
-"""A chain call built for its model (``connection``): the chat model it
-thinks with, hearing and speaking in the voice profile's own STT and TTS."""
+"""A chain call's model (``CascadeRealtimeModel``), built for the chat
+model it thinks with (``for_call``), hearing and speaking in the voice
+profile's own STT and TTS; each call on it a ``connection``."""
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 import io
 from typing import Any
 import wave
+
+from pydantic_ai.messages import ModelMessage
+from pydantic_ai.models import Model, ModelRequestParameters
+from pydantic_ai.realtime import RealtimeModel
+from pydantic_ai.realtime.profiles import RealtimeModelProfile
 
 from app.services.ai.models.provider_names import LOCAL_PROVIDERS
 from app.services.ai.models.providers import AIProvider
@@ -13,7 +21,67 @@ from app.services.ai.models.providers import AIProvider
 from ..live_engines import split_model
 from ..models import AudioFormat, AudioInput, SpeechRequest
 from ..tts import realtime
-from .connection import INPUT_RATE, OUTPUT_RATE, CascadeRealtimeModel
+from . import turns
+from .connection import INPUT_RATE, OUTPUT_RATE, CascadeConnection
+
+SYSTEM = "cascade"
+
+Hear = Callable[[bytes], Awaitable[str]]
+Say = Callable[[str], Awaitable[bytes]]
+
+
+class CascadeRealtimeModel(RealtimeModel):
+    """``brain`` (any chat model) on a call: ``hear`` turns a finished turn
+    (PCM16 at 16 kHz) into its words, ``say`` a sentence into PCM16 at 24
+    kHz, and ``ear`` makes each call's listener (``turns.Listener``). A
+    ``warm`` brain reads the call's context while the opening plays: a
+    local one's cache; a cloud one would bill the prompt for it."""
+
+    def __init__(
+        self,
+        brain: Model,
+        *,
+        hear: Hear,
+        say: Say,
+        ear: Callable[[], turns.Listener] = turns.Listener,
+        warm: bool = True,
+    ) -> None:
+        super().__init__(
+            profile=RealtimeModelProfile(
+                audio_input_sample_rate=INPUT_RATE,
+                audio_output_sample_rate=OUTPUT_RATE,
+                supports_interruption=True,
+            )
+        )
+        self.brain, self._hear, self._say, self._ear = brain, hear, say, ear
+        self.warm = warm
+
+    @property
+    def model_name(self) -> str:
+        return self.brain.model_name
+
+    @property
+    def system(self) -> str:
+        return SYSTEM
+
+    @asynccontextmanager
+    async def connect(
+        self,
+        *,
+        messages: Sequence[ModelMessage],
+        model_settings: Any,
+        model_request_parameters: ModelRequestParameters,
+    ) -> AsyncIterator[CascadeConnection]:
+        connection = CascadeConnection(
+            self,
+            list(messages),
+            self._merge_model_settings(model_settings),
+            model_request_parameters,
+        )
+        try:
+            yield connection
+        finally:
+            await connection.close()
 
 
 def local(model: str) -> bool:

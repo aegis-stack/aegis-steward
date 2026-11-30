@@ -44,7 +44,7 @@ def get_component_display_info(
     elif component_name == ComponentName.CACHE:
         return ("Cache", "Redis")
 
-    elif component_name == ComponentName.OLLAMA:
+    elif component_name == ComponentName.INFERENCE:
         from app.components.inference import inference_engine_class
 
         subtitle = inference_engine_class().titled(metadata.get("version"))
@@ -186,7 +186,7 @@ class StatusOverviewPanel(ft.Container):
         display_order = [
             ComponentName.BACKEND,
             ComponentName.DATABASE,
-            ComponentName.OLLAMA,
+            ComponentName.INFERENCE,
             ComponentName.CACHE,
             ComponentName.WORKER,
             ComponentName.SCHEDULER,

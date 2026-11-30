@@ -15,31 +15,27 @@ moment a turn ends, before the session has read the transcript.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
-from contextlib import asynccontextmanager, suppress
-import re
+from collections.abc import AsyncIterator, Coroutine
+from contextlib import suppress
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic_ai.messages import (
     BinaryAudio,
     ModelMessage,
     ModelRequest,
     ModelResponse,
-    PartDeltaEvent,
     PartStartEvent,
     RealtimeInputSpeechEndEvent,
     RealtimeInputSpeechStartEvent,
     RealtimeResponseInterruptedEvent,
     TextPart,
-    TextPartDelta,
     ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models import Model, ModelRequestParameters
-from pydantic_ai.realtime import RealtimeModel
+from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.realtime.codec import (
     AudioDelta,
     CancelResponse,
@@ -55,7 +51,6 @@ from pydantic_ai.realtime.codec import (
     ToolCall,
     ToolResult,
 )
-from pydantic_ai.realtime.profiles import RealtimeModelProfile
 
 try:  # Pydantic AI 2.6x on: a connection yields frames, its lifecycle in them
     from pydantic_ai.realtime.lifecycle import InferredLifecycle
@@ -68,21 +63,14 @@ from app.core.steps import THINKING
 
 from ..tts import realtime
 from . import turns
+from .words import ENDS, OPENING, filler, text_of
 
-SYSTEM = "cascade"
+if TYPE_CHECKING:
+    from .call import CascadeRealtimeModel
+
 # What the call hears in (Silero and Smart Turn's rate) and says out (Kokoro's).
 INPUT_RATE = turns.RATE
 OUTPUT_RATE = realtime.RATE
-# Where a sentence ends, as the chat's own voice splits a streamed answer.
-ENDS = re.compile(r"(?<=[.!?])\s+|\n+")
-# A turn of these alone is the caller thinking aloud: "Um" and "Hm." were
-# each answered ("No rush, take your time") while they gathered the
-# question (2026-11-22). Held, they lead the words that come next.
-FILLERS = frozenset({"ah", "er", "erm", "hm", "hmm", "mm", "uh", "uhm", "um"})
-# How a call opens: said at once, while the model reads the call's context
-# (``CascadeConnection._open``). Fits a first call, a resumed one and one
-# carried on alike.
-OPENING = "Hi, I'm here. Go ahead."
 
 # Each stage of a turn as it starts, to whoever watches the call (the
 # relay: its status line and trail), and logged with how long the one
@@ -93,63 +81,6 @@ stages = Hook("call stage")
 HEARING = "Hearing you"
 WARMING = "Waiting on the model's warm-up"
 READING = "The model is reading the call"
-
-Hear = Callable[[bytes], Awaitable[str]]
-Say = Callable[[str], Awaitable[bytes]]
-
-
-class CascadeRealtimeModel(RealtimeModel):
-    """``brain`` (any chat model) on a call: ``hear`` turns a finished turn
-    (PCM16 at 16 kHz) into its words, ``say`` a sentence into PCM16 at 24
-    kHz, and ``ear`` makes each call's listener (``turns.Listener``). A
-    ``warm`` brain reads the call's context while the opening plays: a
-    local one's cache; a cloud one would bill the prompt for it."""
-
-    def __init__(
-        self,
-        brain: Model,
-        *,
-        hear: Hear,
-        say: Say,
-        ear: Callable[[], turns.Listener] = turns.Listener,
-        warm: bool = True,
-    ) -> None:
-        super().__init__(
-            profile=RealtimeModelProfile(
-                audio_input_sample_rate=INPUT_RATE,
-                audio_output_sample_rate=OUTPUT_RATE,
-                supports_interruption=True,
-            )
-        )
-        self.brain, self._hear, self._say, self._ear = brain, hear, say, ear
-        self.warm = warm
-
-    @property
-    def model_name(self) -> str:
-        return self.brain.model_name
-
-    @property
-    def system(self) -> str:
-        return SYSTEM
-
-    @asynccontextmanager
-    async def connect(
-        self,
-        *,
-        messages: Sequence[ModelMessage],
-        model_settings: Any,
-        model_request_parameters: ModelRequestParameters,
-    ) -> AsyncIterator[CascadeConnection]:
-        connection = CascadeConnection(
-            self,
-            list(messages),
-            self._merge_model_settings(model_settings),
-            model_request_parameters,
-        )
-        try:
-            yield connection
-        finally:
-            await connection.close()
 
 
 class CascadeConnection(RealtimeConnection):
@@ -271,9 +202,7 @@ class CascadeConnection(RealtimeConnection):
             return
         self._speaking = False
         self._tell(RealtimeInputSpeechEndEvent(item_id=self._item))
-        task = self._run(self._transcribed(heard.audio, self._item))
-        self._turns.add(task)
-        task.add_done_callback(self._turns.discard)
+        self._run(self._transcribed(heard.audio, self._item), kept=True)
 
     @property
     def _item(self) -> str:
@@ -285,7 +214,7 @@ class CascadeConnection(RealtimeConnection):
         self._tell(InputTranscript(words, is_final=True, item_id=item))
         if words:
             self._unasked.append(words)
-            self._owed = self._owed or not _filler(words)
+            self._owed = self._owed or not filler(words)
         self._answer()
         if self._reply is None or self._reply.done():
             self._staged(None)  # no answer to come
@@ -330,9 +259,7 @@ class CascadeConnection(RealtimeConnection):
         meets a warm cache: a local model read her prompt for minutes
         before its greeting (2026-11-21)."""
         if self._model.warm:
-            warm = self._warming = self._run(self._warm([*self._history]))
-            self._turns.add(warm)
-            warm.add_done_callback(self._turns.discard)
+            self._warming = self._run(self._warm([*self._history]), kept=True)
         await self._say(OPENING, [])
         self._history.append(ModelResponse(parts=[TextPart(OPENING)]))
         self._tell(ResponseDone(finish_reason="stop"))
@@ -396,7 +323,7 @@ class CascadeConnection(RealtimeConnection):
                             event.part, ThinkingPart
                         )
                         self._staged(THINKING if thinks else None, tell=thinks)
-                    delta = _text_of(event)
+                    delta = text_of(event)
                     if not delta:
                         continue
                     if self._stage[0] == THINKING:
@@ -453,27 +380,19 @@ class CascadeConnection(RealtimeConnection):
     def _tell(self, event: RealtimeCodecEvent) -> None:
         self._events.put_nowait(event)
 
-    def _run(self, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
-        """``work`` beside the call; a failure ends the call with its error,
-        where nothing read it before and the call sat silent (2026-11-21)."""
+    def _run(
+        self, work: Coroutine[Any, Any, None], *, kept: bool = False
+    ) -> asyncio.Task[None]:
+        """``work`` beside the call (``kept``: cancelled with it); a failure
+        ends the call with its error, where nothing read it before and the
+        call sat silent (2026-11-21)."""
         task = asyncio.create_task(work)
         task.add_done_callback(self._failed)
+        if kept:
+            self._turns.add(task)
+            task.add_done_callback(self._turns.discard)
         return task
 
     def _failed(self, task: asyncio.Task[None]) -> None:
         if not task.cancelled() and (error := task.exception()):
             self._events.put_nowait(error if isinstance(error, Exception) else None)
-
-
-def _filler(words: str) -> bool:
-    """Only sounds of thinking ("Um", "Hm."), no words (``FILLERS``)."""
-    return set(re.findall(r"[a-z]+", words.lower())) <= FILLERS
-
-
-def _text_of(event: Any) -> str:
-    """The answer's words an event of the stream adds, if any."""
-    if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
-        return event.part.content
-    if isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
-        return event.delta.content_delta
-    return ""

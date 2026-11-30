@@ -6,8 +6,9 @@ reaches the app."""
 import pytest
 
 from app.core.config import settings
-from app.core.tools import acting_as
-from app.services.shared.deps import caller_is_admin
+from app.core.tools import acting_as, current_user_id
+from app.core.visitor import guest_visitor
+from app.services.shared.deps import caller_is_admin, caller_is_guest
 
 
 async def test_what_the_runner_bound_decides() -> None:
@@ -39,3 +40,16 @@ async def test_where_sign_in_is_off_everyone_is_an_admin(
     monkeypatch.setattr(settings, "AUTH_ENABLED", False)
     with acting_as(0, "assistant"):
         assert await caller_is_admin()
+
+
+def test_a_guest_is_told_apart_by_its_visitor() -> None:
+    """A guest signs in to one shared account (``auth[guest]``) and is no
+    user to the turn (no owner): what a tool call for it may read is known
+    by the visitor the turn binds (``memory_user``)."""
+    for who, guest in ((guest_visitor("s"), True), ("2", False)):
+        token = current_user_id.set(who)
+        try:
+            assert caller_is_guest() is guest
+        finally:
+            current_user_id.reset(token)
+    assert not caller_is_guest()

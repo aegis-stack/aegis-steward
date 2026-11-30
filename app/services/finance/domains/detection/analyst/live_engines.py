@@ -70,6 +70,7 @@ HER_REALTIME_DEFAULTS = (
         {
             "e5eeb64025208848811658fedfa7ea0461b9846b6869d3673bbee2bdbdda4ae0",
             "66196909b835d4619994a9e57fa566dbd0b1332912c51e9f20ca91c8286eafdd",
+            "97b4468f754feb512ddbff0a55b2cf5b7c3226f69c006780c552b4d93b4ddf25",
         }
     ),
 )

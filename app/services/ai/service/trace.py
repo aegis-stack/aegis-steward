@@ -14,6 +14,8 @@ from typing import Any, NamedTuple
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
+    PartStartEvent,
+    ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
 )
@@ -107,6 +109,23 @@ class Heard(NamedTuple):
 
     name: str
     args: Any
+
+
+def step_notice(
+    event: object, *, message_id: str, conversation_id: str | None, stream_delta: bool
+) -> StreamingMessage | None:
+    """The trail row an event opens by itself, or None: a read the running
+    script made (``Heard``), or the model starting to think."""
+    ids: dict[str, Any] = {
+        "message_id": message_id,
+        "conversation_id": conversation_id,
+        "stream_delta": stream_delta,
+    }
+    if isinstance(event, Heard):
+        return tool_notice(event.name, args=event.args, inside=True, **ids)
+    if isinstance(event, PartStartEvent) and isinstance(event.part, ThinkingPart):
+        return thinking_notice(**ids)
+    return None
 
 
 @contextmanager

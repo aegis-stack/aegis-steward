@@ -137,6 +137,12 @@ in the scheduler, because it proves the scheduler's own loop is alive.
 - **Run history.** The Scheduler page records the enqueue, which takes
   milliseconds; the job's own run time and outcome are on the Worker page.
 - **Redis down.** A job that cannot be enqueued is recorded as a failed run.
+- **Sweeps.** An entry with `each=` works over many items (owners,
+  projects): its function returns their ids and `each` does one. The
+  scheduler runs the sweep itself, since it is cheap, and queues a task per
+  item (`<job>_each`, claimed so it is queued once), so the worker runs
+  them at the system queue's concurrency and one slow or failing item holds
+  up none of the rest.
 
 ### Pre-configured Jobs
 

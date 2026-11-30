@@ -99,6 +99,10 @@ class ChatSurface:
     # of them beside the thread. A mount whose agent only reads leaves it
     # out.
     approvals: bool = True
+    # Whether its users may speak a turn and hear one read aloud: paid per
+    # use, so a mount whose users spend from a budget that does not count
+    # them leaves the microphone, read-aloud and their routes out.
+    speech: bool = True
     # Whether its users may call, on what the install calls with. None
     # follows ``operator_controls``; True lets in a caller with no controls
     # (a signed-out visitor), and ``bind`` may decide it per request.
@@ -129,6 +133,12 @@ class ChatSurface:
     def page_at(self, path: str | None) -> Page | None:
         """What the page at ``path`` declares, as the chat names it."""
         return self.pages.get(path or "")
+
+
+def speaks(chat: ChatSurface) -> bool:
+    """Whether the mount takes a spoken turn and reads a reply aloud:
+    voice and the mount's say (``speech``)."""
+    return HAS_VOICE and chat.speech
 
 
 def offers_calls(chat: ChatSurface) -> bool:
@@ -197,11 +207,8 @@ async def conversations(chat: ChatSurface) -> list[Any]:
 async def find_conversation(chat: ChatSurface, conversation_id: str) -> Any | None:
     """The conversation, if it is the mount's user's, about the mount's
     subject: another's is as absent as a missing one."""
-    conversation = await ai_service.get_conversation(conversation_id)
-    if conversation is None:
-        return None
-    meta = conversation.metadata
-    if meta.get("user_id") != chat.user or meta.get("subject") != chat.subject:
+    conversation = await ai_service.get_conversation(conversation_id, user_id=chat.user)
+    if conversation is None or conversation.metadata.get("subject") != chat.subject:
         return None
     return conversation
 
@@ -357,7 +364,7 @@ def settled(
         "turns_url": f"{chat.path}/turns",
         "continue_vals": {"message": CONTINUE, "conversation_id": conversation_id},
         "model_icon": (icons or {}).get(str(meta.get("provider") or "")),
-        "speech": f"{url}/speech" if HAS_VOICE else None,
+        "speech": f"{url}/speech" if speaks(chat) else None,
         "eval_url": f"{chat.eval_cases}?{urlencode({'turn': message.id})}"
         if chat.eval_cases and message.role.value == "assistant"
         else None,
@@ -435,9 +442,14 @@ async def surface_context(chat: ChatSurface) -> dict[str, Any]:
 
 def _call_context(chat: ChatSurface) -> dict[str, Any]:
     """What a call needs on any page it is held on (``partials/chat/_call.html``)."""
+    spoken = speaks(chat)
     return {
         "chat_path": chat.path,
-        "voice": _voice(chat) if HAS_VOICE else None,
+        # How a call or a spoken turn is heard: a call needs it without
+        # speech (its quiet, its mic's refusals); ``speaks`` alone draws the
+        # microphone for a spoken turn.
+        "voice": _voice(chat) if spoken or offers_calls(chat) else None,
+        "speaks": spoken,
         "calls": offers_calls(chat),
         # A call's engine and running cost are the operator's figures.
         "operator": chat.operator_controls,

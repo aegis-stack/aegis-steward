@@ -81,7 +81,7 @@ def _speech_running() -> bool:
     """The Kokoro-FastAPI an earlier serve started (``serve-bg``) is still up."""
     try:
         os.kill(int(_SPEECH_PID.read_text()), 0)
-    except (FileNotFoundError, ValueError, ProcessLookupError):
+    except FileNotFoundError, ValueError, ProcessLookupError:
         return False
     except PermissionError:
         return True  # alive, as someone else
@@ -113,7 +113,7 @@ def _signal_group(pid: int) -> None:
             os.killpg(pid, signal.SIGTERM)
         else:
             os.kill(pid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
+    except ProcessLookupError, PermissionError:
         pass  # already gone
 
 
@@ -193,6 +193,8 @@ def serve(*, detach: bool = False) -> None:
         postgres=False,
         redis=True,
         ollama=False,
+        llamacpp=False,
+        speech=False,
         browser=False,
         storage=False,
         hearing=True,

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import func, or_
 from sqlalchemy.orm import selectinload
@@ -165,24 +166,58 @@ async def latest_message_timestamp(
     ).one()
 
 
-async def unscored_conversations(
-    session: AsyncSession, limit: int
-) -> Sequence[Conversation]:
+def _unscored() -> tuple[Any, ...]:
+    """Where a conversation still wants a verdict: none yet, and something
+    said in it. One with no messages never gets a verdict, so picked it
+    would be picked again on every run."""
+    # ponytail: empty conversations exist only because a row is made before
+    # its first message (a chat turn that failed, a meeting's live call no one
+    # spoke to). A conversation should not exist without a message; once
+    # meetings' conversations are joined with the others and none is left
+    # orphaned, the messages test can go.
+    scored = select(SentimentAnalysis.id).where(
+        SentimentAnalysis.conversation_id == Conversation.id
+    )
+    said = Conversation.messages.any(ConversationMessage.content != "")  # type: ignore[attr-defined]
+    return (~scored.exists(), said)
+
+
+async def unscored_conversations(session: AsyncSession) -> Sequence[Conversation]:
     """Oldest-first conversations with no sentiment verdict, messages
     loaded."""
     return (
         await session.exec(
             select(Conversation)
-            .outerjoin(
-                SentimentAnalysis,
-                SentimentAnalysis.conversation_id == Conversation.id,  # type: ignore[arg-type]
-            )
-            .where(SentimentAnalysis.id == None)  # noqa: E711 - SQL IS NULL
+            .where(*_unscored())
             .options(selectinload(Conversation.messages))  # type: ignore[arg-type]
             .order_by(Conversation.updated_at)  # type: ignore[arg-type]
-            .limit(limit)
         )
     ).all()
+
+
+async def unscored_conversation_ids(session: AsyncSession) -> Sequence[str]:
+    """The ids of ``unscored_conversations``, oldest first."""
+    return (
+        await session.exec(
+            select(Conversation.id)
+            .where(*_unscored())
+            .order_by(Conversation.updated_at)  # type: ignore[arg-type]
+        )
+    ).all()
+
+
+async def unscored_conversation(
+    session: AsyncSession, conversation_id: str
+) -> Conversation | None:
+    """``conversation_id``, messages loaded, while it still wants a verdict;
+    None once it has one (or is gone, or empty)."""
+    return (
+        await session.exec(
+            select(Conversation)
+            .where(Conversation.id == conversation_id, *_unscored())
+            .options(selectinload(Conversation.messages))  # type: ignore[arg-type]
+        )
+    ).first()
 
 
 async def sentiment_counts(
@@ -247,11 +282,12 @@ async def recent_negative_sentiments(
 
 # An agent row as every reader takes it: its tools, and what it runs on
 # (the deployment's model and the org serving it, ``runs_on``).
-_AGENT_LOADS = (
-    selectinload(Agent.tools),  # type: ignore[arg-type]
+# What an agent runs on: its deployment's model and the org serving it.
+_DEPLOYMENT_LOADS = (
     selectinload(Agent.deployment).selectinload(LLMDeployment.llm),  # type: ignore[arg-type]
     selectinload(Agent.deployment).selectinload(LLMDeployment.org),  # type: ignore[arg-type]
 )
+_AGENT_LOADS = (selectinload(Agent.tools), *_DEPLOYMENT_LOADS)  # type: ignore[arg-type]
 
 
 async def agent_by_slug(session: AsyncSession, slug: str) -> Agent | None:
@@ -302,6 +338,19 @@ async def prompt_changes(
 async def latest_prompt_change_id(session: AsyncSession) -> int | None:
     """The newest recorded prompt change: the loader cache's version."""
     return (await session.exec(select(func.max(AgentPromptChange.id)))).one()
+
+
+async def active_agents(session: AsyncSession) -> Sequence[Agent]:
+    """The active agents, ordered by slug, without their tools; each
+    one's deployment loaded (the engine it runs on)."""
+    return (
+        await session.exec(
+            select(Agent)
+            .where(col(Agent.is_active))
+            .order_by(Agent.slug)  # type: ignore[arg-type]
+            .options(*_DEPLOYMENT_LOADS)
+        )
+    ).all()
 
 
 async def all_agents(session: AsyncSession) -> Sequence[Agent]:

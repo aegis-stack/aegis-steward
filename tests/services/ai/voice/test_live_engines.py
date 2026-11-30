@@ -18,6 +18,7 @@ from app.services.ai.domains.voice.live_engines import ENGINE_SEEDS
 from app.services.ai.domains.voice.profiles import SETUP
 from app.services.ai.models.voice import LiveEngine
 from tests._voice_catalog import seed_voice_catalog
+from tests.services.ai._catalog import listed
 
 
 @pytest.fixture
@@ -199,20 +200,13 @@ class TestChoosing:
     async def test_a_vendor_no_call_can_reach_is_refused(
         self, async_db_session: AsyncSession
     ) -> None:
-        from app.services.ai.models.llm import LargeLanguageModel, LLMOrg
-
-        xai = LLMOrg(slug="xai", name="xai")
-        async_db_session.add(xai)
-        await async_db_session.flush()
-        async_db_session.add(
-            LargeLanguageModel(
-                model_id="grok-voice",
-                title="Grok Voice",
-                mode="realtime",
-                served_by_org_id=xai.id,
-            )
+        await listed(
+            async_db_session,
+            "grok-voice",
+            served_by="xai",
+            title="Grok Voice",
+            mode="realtime",
         )
-        await async_db_session.commit()
 
         assert await live_engines.choose(async_db_session, "grok-voice") is None
 
@@ -331,24 +325,23 @@ async def _cataloged(
     org: str = "llamacpp",
     output: int | None = None,
 ) -> None:
-    """A model ``org`` serves (llama.cpp unless named), in the catalog;
-    ``tools`` and ``output`` (its output limit) are what its deployment
-    says (no deployment where neither is given)."""
-    from tests._deployments import cataloged, deployment
+    """A model ``org`` serves (llama.cpp unless named), in the catalog as
+    its sync leaves it: ``tools`` and ``output`` said on its deployment
+    (``function_calling``, a local engine's too); no deployment where
+    neither is said."""
+    from app.services.ai.models.llm import LLMDeployment
 
-    if tools is None and output is None:  # no deployment: the model alone
-        session.add(cataloged(model_id, org, mode=mode))
-    else:
+    model = await listed(session, model_id, served_by=org, mode=mode)
+    if output is not None or tools is not None:
         session.add(
-            deployment(
-                model_id,
-                org,
-                mode=mode,
-                function_calling=bool(tools),
+            LLMDeployment(
+                llm_id=model.id,
+                org_id=model.served_by_org_id,
                 output_max_tokens=output or 4096,
+                function_calling=bool(tools),
             )
         )
-    await session.commit()
+        await session.commit()
 
 
 class TestTheWait:

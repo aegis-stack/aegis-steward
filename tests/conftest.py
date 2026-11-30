@@ -151,6 +151,17 @@ def _finance_calendar(
 # test suite needs this swap. Dict-mode keeps the same async API,
 # so call sites don't change.
 @pytest.fixture
+def sign_in_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sign-in off (``AUTH_ENABLED=False``), as a local dev build runs: a
+    request with no session is the synthetic dev user, an admin, and the
+    chat API takes the user a client names (``own_user``). For a test of a
+    route's own work, not of who may reach it."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AUTH_ENABLED", False)
+
+
+@pytest.fixture
 def fake_service(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Generator[Callable[..., Path]]:
@@ -227,6 +238,16 @@ def _fresh_system_status_cache():
 
 
 @pytest.fixture(autouse=True)
+def _audit_logs_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An audited action in a test logs its line and keeps no row, so no
+    write outlives its test: the audit log's own tests
+    (``tests/components/test_audit_log.py``) keep them."""
+    from app.core import audit
+
+    monkeypatch.setattr(audit, "keeper", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_background_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
     """The live charts' samplers (``app.core.series``) poll Docker and
     Ollama: an app started in a test samples nothing, and each test's
@@ -251,12 +272,14 @@ def _no_background_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_speech_server(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No speech server (SPEECH_BASE_URL, which inference[kokoro_fastapi]
-    or ``.env`` sets): one reached from a test would be the dev stack's. A
-    test that needs one sets its own address."""
+    """No speech or hearing server (SPEECH_BASE_URL, HEARING_BASE_URL, which
+    inference[kokoro_fastapi] and inference[speaches] or ``.env`` set): one
+    reached from a test would be the dev stack's. A test that needs one sets
+    its own address."""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "SPEECH_BASE_URL", None)
+    monkeypatch.setattr(settings, "HEARING_BASE_URL", None)
 
 
 @pytest.fixture(autouse=True)
@@ -273,6 +296,26 @@ def _no_load_cost_measuring(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _unread_push_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.services.comms.push._key", None)
+
+
+@pytest.fixture
+def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, ...]]:
+    """What is handed the worker, as ``(task, queue, *args)``, nothing sent;
+    each claim (``enqueue_once``) on a cache of this test's own. Skipped in
+    a stack with no worker."""
+    queue_once = pytest.importorskip("app.components.worker.queue_once")
+    from app.components.worker import pools
+    from app.core.cache import CacheService
+
+    enqueued: list[tuple[object, ...]] = []
+
+    async def enqueue(name: str, queue: str, *args: object, **_: object) -> None:
+        enqueued.append((name, queue, *args))
+
+    cache = CacheService()
+    monkeypatch.setattr(pools, "enqueue_task", enqueue)
+    monkeypatch.setattr(queue_once, "get_cache", lambda: cache)
+    return enqueued
 
 
 @pytest.fixture

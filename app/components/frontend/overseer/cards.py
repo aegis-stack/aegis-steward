@@ -131,7 +131,7 @@ def create_component_card(component_name: str, component_data: Any) -> ft.Contai
         elif component_name == ComponentName.SECRETS:
             return SecretsCard(component_data).build()
 
-        elif component_name == ComponentName.OLLAMA:
+        elif component_name == ComponentName.INFERENCE:
             return InferenceCard(component_data).build()
 
         elif component_name == ComponentName.SCHEDULER:

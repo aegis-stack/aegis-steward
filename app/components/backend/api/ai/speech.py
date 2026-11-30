@@ -14,7 +14,7 @@ from fastapi import (
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from app.components.backend.api.ai.service import ai_service
+from app.components.backend.api.ai.service import ai_service, request_user
 from app.core.log import logger
 from app.services.ai.service import (
     AIServiceError,
@@ -25,9 +25,11 @@ from app.services.ai.service import (
     SpeechResult,
     unsaid,
 )
-from app.services.shared.deps import get_optional_owner_user_id
+from app.services.shared.deps import get_optional_owner_user_id, get_owner_user_id
 
-router = APIRouter()
+# Hearing and speech are paid per use: a signed-in member's, every route
+# (``get_owner_user_id``: nobody signed in, and no guest, is let in).
+router = APIRouter(dependencies=[Depends(get_owner_user_id)])
 
 
 class TranscriptionSegmentResponse(BaseModel):
@@ -68,7 +70,7 @@ async def voice_chat(
     ),
     voice_mode: bool = Query(False, description="Summarize response for spoken output"),
     return_audio: bool = Query(False, description="Return TTS audio of response"),
-    user_id: str = Query("api-user", description="User identifier"),
+    user_id: str = Depends(request_user),
     agent_slug: str | None = Query(None, description="Agent to answer as"),
     surface: str | None = Query(None, description="History scope of the turn"),
     transcription_hint: str | None = Query(

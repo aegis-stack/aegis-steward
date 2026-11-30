@@ -3,6 +3,8 @@ window, and at each pause Smart Turn judges whether the caller is done.
 Both models are stood in for here; the features Smart Turn reads are
 checked against ``transformers``' own (values captured from it)."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -103,3 +105,9 @@ def test_the_features_are_whispers() -> None:
     }.items():
         assert spec[mel, frame] == pytest.approx(value, abs=1e-4)
     assert spec.mean() == pytest.approx(-0.30882, abs=1e-4)
+
+
+def test_a_model_file_already_fetched_is_not_fetched_again(tmp_path: Path) -> None:
+    (tmp_path / "silero_vad.onnx").write_bytes(b"kept")
+
+    assert turns.fetched(turns.SILERO, tmp_path).read_bytes() == b"kept"

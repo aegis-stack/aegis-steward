@@ -16,6 +16,7 @@ from app.services.ai.domains.chat.sentiment import (
     SENTIMENT_AGENT_SLUG,
     SENTIMENT_SYSTEM_PROMPT,
 )
+from app.services.ai.domains.chat.summary import SUMMARIZER, SUMMARY_PROMPT
 from app.services.ai.domains.chat.tools import resolve_tools
 from app.services.ai.fixtures.agent_fixtures import (
     DEFAULT_AGENT_SLUG,
@@ -61,6 +62,14 @@ class TestAgentSeed:
             select(Agent).where(Agent.slug == SENTIMENT_AGENT_SLUG)
         ).one()
         assert agent.system_prompt == SENTIMENT_SYSTEM_PROMPT
+        assert agent.deployment_id is None and agent.is_active
+
+    def test_seeds_the_summarizer(self, session: Session) -> None:
+        """Its own row, so the conversation fold's model is picked in Agents
+        like any job's: the active model until someone pins one."""
+        load_agent_fixtures(session)
+        agent = session.exec(select(Agent).where(Agent.slug == SUMMARIZER)).one()
+        assert agent.system_prompt == SUMMARY_PROMPT
         assert agent.deployment_id is None and agent.is_active
 
     def test_seeds_the_pull_request_reviewer(self, session: Session) -> None:

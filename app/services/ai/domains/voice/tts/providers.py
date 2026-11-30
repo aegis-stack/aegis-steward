@@ -26,7 +26,6 @@ from ..models import (
     SpeechRequest,
     SpeechResult,
     TTSProvider,
-    not_installed,
     unserved,
 )
 from . import length, realtime
@@ -332,10 +331,9 @@ def get_tts_provider(
 
     Raises:
         ValueError: If provider type is not supported.
-        CannotRunError: An in-process provider's packages are not installed,
-            or a speech server's address is not set.
+        CannotRunError: A speech server's address is not set.
     """
-    if refused := not_installed(provider) or unserved(provider, server_url):
+    if refused := unserved(provider, server_url):
         raise CannotRunError(refused)
     if provider == TTSProvider.OPENAI:
         return OpenAITTSProvider(
