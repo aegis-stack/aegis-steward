@@ -114,26 +114,24 @@ async def model_vendor(
     session: AsyncSession, model_id: str
 ) -> tuple[int, str, str, bool | None] | None:
     """A catalog model's id, the slug of the org that serves it, its mode
-    ("realtime", "chat", ...) and whether that org's deployment of it calls
-    tools (None where none says)."""
+    ("realtime", "chat", ...) and whether it can call tools
+    (``calls_tools``)."""
     row = (
         await session.exec(
-            select(
-                LargeLanguageModel.id,
-                LLMOrg.slug,
-                LargeLanguageModel.mode,
-                LLMDeployment.function_calling,
-            )
-            .join(LLMOrg, col(LargeLanguageModel.served_by_org_id) == LLMOrg.id)
+            select(LargeLanguageModel, LLMOrg.slug, LLMDeployment)
+            .join(LLMOrg, LargeLanguageModel.served_by_org_id == LLMOrg.id)
             .outerjoin(
                 LLMDeployment,
                 (col(LLMDeployment.llm_id) == LargeLanguageModel.id)
-                & (col(LLMDeployment.org_id) == LLMOrg.id),
+                & (LLMDeployment.org_id == LargeLanguageModel.served_by_org_id),
             )
             .where(LargeLanguageModel.model_id == model_id)
         )
     ).first()
-    return (row[0], row[1], row[2], row[3]) if row and row[0] is not None else None
+    if row is None or row[0].id is None:
+        return None
+    model, slug, deployment = row
+    return model.id, slug, model.mode, model.tools_with(deployment)
 
 
 async def catalog_ids(session: AsyncSession, model_ids: list[str]) -> dict[str, int]:

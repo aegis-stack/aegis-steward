@@ -220,7 +220,7 @@ class TestHerCallManners:
         pin the new one here."""
         text, former = HER_REALTIME_DEFAULTS
         assert live_engines.digest(text) == (
-            "97b4468f754feb512ddbff0a55b2cf5b7c3226f69c006780c552b4d93b4ddf25"
+            "01a85f7fe706a26f6f9aa724865f7007682dc95a7757b6534b3de79d3d9ad85d"
         )
         assert live_engines.digest(text) not in former
 

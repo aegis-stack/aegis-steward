@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from datetime import UTC, datetime
 import re
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 
 def format_slug(slug: str) -> str:
@@ -227,7 +227,7 @@ def format_relative_time(
         if coarse:
             return _coarse_age(seconds)
         return dt.strftime(CLOCK)
-    except (ValueError, TypeError, IndexError):
+    except ValueError, TypeError, IndexError:
         return str(iso_str)
 
 
@@ -368,7 +368,7 @@ def format_duration_ms(duration_ms: int | float | str | None) -> str:
         m = int(s // 60)
         s = s % 60
         return f"{m}m {s:.0f}s"
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return "\u2014"
 
 
@@ -381,7 +381,7 @@ def format_timestamp(iso_str: str | None) -> str:
 
         dt = datetime.fromisoformat(iso_str)
         return dt.strftime("%H:%M:%S")
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return "\u2014"
 
 
@@ -424,6 +424,19 @@ def safe_filename(name: str, fallback: str = "document") -> str:
     stray newline there is header injection, not a formatting nuisance.
     """
     return _UNSAFE_FILENAME.sub("", name).strip() or fallback
+
+
+def with_query(path: str, **params: str | list[str] | None) -> str:
+    """``path`` with the given query parameters, leaving out empty ones; a
+    list (a multi-select's picks) repeats its key once per value."""
+    pairs = [
+        (key, value)
+        for key, given in params.items()
+        for value in (given if isinstance(given, list) else [given])
+        if value
+    ]
+    query = urlencode(pairs)
+    return f"{path}?{query}" if query else path
 
 
 def site_path(target: str | None, home: str = "/") -> str:

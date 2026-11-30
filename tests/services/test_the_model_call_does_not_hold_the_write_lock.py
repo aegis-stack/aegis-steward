@@ -282,9 +282,11 @@ async def test_another_writer_can_work_while_a_conversation_is_scored(
     conversation. It used to keep the caller's session for all of it and
     commit that session mid-batch to get the lock back - which released
     the lock by committing work the caller never asked to commit. The
-    batch now reads with one session and writes each verdict with
-    another, and holds neither across the model.
+    batch now gives the lock back (``release_lock``) before the model,
+    and each verdict commits on its own.
     """
+    from types import SimpleNamespace
+
     from app.models.conversation import Conversation, ConversationMessage
     import app.services.ai.domains.chat.sentiment as sentiment_module
     from app.services.ai.models.sentiment import SentimentAnalysis
@@ -292,8 +294,6 @@ async def test_another_writer_can_work_while_a_conversation_is_scored(
     maker = async_sessionmaker(
         impatient_engine, class_=AsyncSession, expire_on_commit=False
     )
-
-    monkeypatch.setattr(sentiment_module, "get_async_session", _opens_new(maker))
 
     async with maker() as setup:
         setup.add(Conversation(id="c1", user_id="u1", title="c1"))
@@ -316,7 +316,13 @@ async def test_another_writer_can_work_while_a_conversation_is_scored(
 
     monkeypatch.setattr(sentiment_module, "_llm_score", _fake_llm_score)
 
-    counts = await sentiment_module.score_unscored_conversations()
+    async def _scorer() -> tuple[Any, str]:
+        return SimpleNamespace(model="m"), "Score it."
+
+    monkeypatch.setattr(sentiment_module, "_scorer", _scorer)
+
+    async with maker() as session:
+        counts = await sentiment_module.score_unscored_conversations(session=session)
 
     assert "error" in other_writer, "the fake model was never called"
     assert other_writer["error"] is None, (

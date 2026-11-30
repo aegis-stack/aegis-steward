@@ -28,10 +28,11 @@ from pydantic_ai.models.function import (
     DeltaToolCall,
     FunctionModel,
 )
+import pytest
 
 from app.core import steps
-from app.services.ai.domains.voice.cascade import call, connection
-from app.services.ai.domains.voice.cascade.connection import CascadeRealtimeModel
+from app.services.ai.domains.voice.cascade import call, connection, words
+from app.services.ai.domains.voice.cascade.call import CascadeRealtimeModel
 from app.services.ai.domains.voice.models import AudioFormat
 from app.services.ai.domains.voice.tts import realtime
 from tests._cascade import ear, said, turn
@@ -190,23 +191,20 @@ async def test_it_hears_and_speaks_in_the_voices_own_stt_and_tts() -> None:
 
 
 async def test_a_failed_hearing_ends_the_call_with_its_error() -> None:
-    """Parakeet not installed: the turn's transcription failed in a task no
-    one read, and the call sat there working on nothing (2026-11-21)."""
+    """The hearing server did not answer: the turn's transcription failed in
+    a task no one read, and the call sat there working on nothing
+    (2026-11-21)."""
 
     async def deaf(pcm: bytes) -> str:
-        raise RuntimeError("parakeet is not installed")
+        raise RuntimeError("the hearing server (parakeet) did not answer")
 
     model = _model(_brain, hear=deaf)
     async with Agent().realtime(model).session() as session:
         await _ask(session)
-        try:
+        with pytest.raises(RuntimeError, match="parakeet"):
             async with asyncio.timeout(5):
                 async for _ in session:
                     pass
-        except RuntimeError as failed:
-            assert "parakeet" in str(failed)
-        else:
-            raise AssertionError("the call went on without its hearing")
 
 
 async def test_a_failed_answer_ends_the_call_with_its_error() -> None:
@@ -220,14 +218,10 @@ async def test_a_failed_answer_ends_the_call_with_its_error() -> None:
 
     async with Agent().realtime(_model(refused)).session() as session:
         await session.send("Greet them.")
-        try:
+        with pytest.raises(RuntimeError, match="context window"):
             async with asyncio.timeout(5):
                 async for _ in session:
                     pass
-        except RuntimeError as failed:
-            assert "context window" in str(failed)
-        else:
-            raise AssertionError("the call went on without its answer")
 
 
 async def test_the_opening_is_said_at_once_while_the_model_warms_up() -> None:
@@ -259,7 +253,7 @@ async def test_the_opening_is_said_at_once_while_the_model_warms_up() -> None:
             while not asked:
                 await asyncio.sleep(0.01)
 
-    assert said == [connection.OPENING]
+    assert said == [words.OPENING]
     assert asked == [{"max_tokens": 1}]
 
 

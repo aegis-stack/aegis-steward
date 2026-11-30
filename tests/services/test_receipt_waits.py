@@ -336,7 +336,8 @@ class TestWhenItLooksAgain:
                 "app.services.finance.adapters.providers.queries.connected_owner_ids",
                 lambda *_a, **_k: _owners(),
             )
-            await jobs.finance_sync_connections_job()
+            for owner in await jobs.finance_sync_connections_job():
+                await jobs.finance_sync_connections_for(owner)
         elif path == "import":
             monkeypatch.setattr(
                 imports_job, "import_result_payload", lambda r, **_k: {}, raising=False

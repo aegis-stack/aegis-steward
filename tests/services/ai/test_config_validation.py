@@ -33,7 +33,8 @@ class TestKeylessProvidersValidate:
 
 def test_an_agent_overlays_its_sampling_and_any_model_it_pins() -> None:
     """One overlay for every runner: sampling always, the model only when
-    the agent pins one (``None`` follows the active model)."""
+    the agent pins one (``None`` follows the active model), on the provider
+    that serves it (``None``: the active one)."""
     from types import SimpleNamespace
 
     config = AIServiceConfig(

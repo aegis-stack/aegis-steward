@@ -59,9 +59,9 @@ insights_per_user: false
 include_finance: true
 finance_plaid: true
 finance_snaptrade: true
-_commit: 25b604f68518f91348063caa2013d185bfe278aa
-_src_path: git+file:///Users/leonardbedner/Workspace/worktrees/aegis-stack-voice-setup
-_template_version: 0.21.0.post23+g25b604f68
+_commit: f3da9bef26c8134055c59ea321dfd9d0e0b5dce9
+_src_path: git+file:///Users/leonardbedner/Workspace/worktrees/aegis-stack-update-f3da9bef
+_template_version: 0.21.0.post76+gf3da9bef2
 ai_with_persistence: true
 finance_import: true
 include_auth_org: false

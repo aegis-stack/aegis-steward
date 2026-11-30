@@ -4,8 +4,9 @@ Seeds the default ``assistant`` agent so a fresh project behaves exactly
 like pre-registry chat: same system prompt, same sampling defaults. The
 agent loader resolves this row on DB backends and falls back to the same
 in-code definition on the memory backend, so this seed is the single DB
-source of the default agent. Beside it, the ``sentiment`` agent the batch
-scorer runs as, so its model is picked in Agents, and the app map, the
+source of the default agent. Beside it, the ``sentiment`` agent the
+scorer runs as and the ``summarizer`` the conversation fold runs as, so
+their models are picked in Agents, and the app map, the
 context module the default agent always has (``app_map``).
 """
 
@@ -15,6 +16,7 @@ from typing import Any
 from sqlalchemy.orm import selectinload
 from sqlmodel import Session, col, select
 
+from app.core import discovery
 from app.core.log import logger
 from app.core.tools import get_tool, load_tools, registered_tool_names
 from app.services.ai.domains.chat.agent_loader import (
@@ -29,7 +31,6 @@ from app.services.ai.domains.chat.sentiment import (
     SENTIMENT_SYSTEM_PROMPT,
     SENTIMENT_TEMPERATURE,
 )
-from app.services.ai.domains.chat.summary import SUMMARIZER, SUMMARY_PROMPT
 from app.services.ai.models.agents import Agent, ContextModule, Tool
 from app.services.system.pattern_review import REVIEWER, reviewer_prompt
 
@@ -178,10 +179,12 @@ def sentiment_agent_definition() -> dict[str, Any]:
 
 
 def summarizer_agent_definition() -> dict[str, Any]:
-    """The seed row for the conversation summarizer (``summary.fold``):
-    the active model until someone points it elsewhere - a background call
-    on a local model shares the chat's context, so a hosted one spares it
-    (aegis-stack #2209) - and no memory, knowledge or code of the chat's."""
+    """The seed row for the conversation fold (``summary.write_summary``),
+    shaped as the default agent's: the active model until someone pins one,
+    and no memory, knowledge or code of the chat's. Only where the fold is
+    (the pydantic-ai chat)."""
+    from app.services.ai.domains.chat.summary import SUMMARIZER, SUMMARY_PROMPT
+
     return default_agent_definition() | {
         "slug": SUMMARIZER,
         "name": "Summarizer",
@@ -217,10 +220,11 @@ def reviewer_agent_definition() -> dict[str, Any]:
 
 def built_in_agents() -> list[dict[str, Any]]:
     """Every agent the AI service seeds."""
+    folds = discovery.present("app.services.ai.domains.chat.summary")
     return [
         default_agent_definition(),
         sentiment_agent_definition(),
-        summarizer_agent_definition(),
+        *([summarizer_agent_definition()] if folds else []),
         reviewer_agent_definition(),
     ]
 

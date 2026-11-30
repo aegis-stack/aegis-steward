@@ -83,7 +83,7 @@ def get_component_title(component_name: str) -> str:
         # Not a component: the worker's queue, on Overseer's map.
         QUEUE: "Queue",
         ComponentName.SCHEDULER: "Scheduler",
-        ComponentName.OLLAMA: "Inference",
+        ComponentName.INFERENCE: "Inference",
         "service_ai": "AI",
         "service_auth": "Authentication",
         "service_comms": "Communications",
@@ -113,7 +113,7 @@ def get_component_label(component_name: str) -> str:
         ComponentName.CACHE: "Redis",
         ComponentName.WORKER: "arq",
         ComponentName.SCHEDULER: "APScheduler",
-        ComponentName.OLLAMA: inference_engine_class().LABEL,
+        ComponentName.INFERENCE: inference_engine_class().LABEL,
         "service_ai": "LLM Provider",
         "service_auth": "JWT Auth",
         "service_comms": "Resend + Twilio",

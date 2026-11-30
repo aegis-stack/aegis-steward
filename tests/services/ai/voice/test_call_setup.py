@@ -13,6 +13,7 @@ from app.services.ai.domains.spend import recording as usage_recording
 from app.services.ai.domains.voice import call_setup
 from app.services.ai.models.voice import VoiceProfile
 from tests._session import opens
+from tests._speech_server import PARAKEET
 from tests._voice_catalog import seed_voice_catalog
 
 
@@ -32,8 +33,8 @@ def _setup(**columns: Any) -> Any:
 
 def _local() -> Any:
     return _setup(
-        STT_PROVIDER="faster_whisper",
-        STT_MODEL="large-v3",
+        STT_PROVIDER="hearing_server",
+        STT_MODEL=PARAKEET,
         TTS_PROVIDER="local_server",
         TTS_MODEL="kokoro",
     )

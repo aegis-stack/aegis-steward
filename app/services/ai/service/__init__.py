@@ -43,6 +43,7 @@ if TYPE_CHECKING:
         set_context_entry,
         update_context_module,
     )
+    from app.services.ai.domains.chat.engine_users import engine_users
     from app.services.ai.domains.chat.fetchers import FetchContext, register_fetcher
     from app.services.ai.domains.chat.module_context import render_context_modules
     from app.services.ai.domains.chat.pastes import (
@@ -64,7 +65,8 @@ if TYPE_CHECKING:
     from app.services.ai.domains.chat.queries import conversation_stats
     from app.services.ai.domains.chat.sentiment import (
         SentimentMix,
-        score_unscored_conversations,
+        queue_unscored,
+        score_conversation,
         sentiment_mix,
         sentiment_stats,
     )
@@ -181,16 +183,16 @@ if TYPE_CHECKING:
         profiles,
         pronunciations,
         realtime_calls,
+        server_url,
         speaking_model,
-        uninstalled,
     )
     from app.services.ai.domains.voice.cascade.connection import (
         stages as call_stages,
     )
     from app.services.ai.domains.voice.live_voice import live_voice
-    from app.services.ai.domains.voice.models import server_url
     from app.services.ai.domains.voice.overview import (
         VoiceOverview,
+        can_run_now,
         switch_voice,
         use_voice,
         voice_overview,
@@ -206,6 +208,7 @@ if TYPE_CHECKING:
     from app.services.ai.jobs import (
         fold_conversation_job,
         read_photo_job,
+        score_conversation_job,
         warm_chat_job,
     )
     from app.services.ai.models import (

@@ -5,10 +5,10 @@ it); it runs at its ``interval`` while someone watches and its
 ``idle_interval`` otherwise.
 """
 
+from app.components.inference.sampler import HEARING, SPEECH
 from app.components.inference.sampler import HOST as INFERENCE_HOST
 from app.components.inference.sampler import SAMPLER as INFERENCE
-from app.components.inference.sampler import SPEECH
-from app.core import speech_server
+from app.core import hearing_server, speech_server
 from app.core.config import settings
 from app.services.system import ui_resources, ui_runtime
 from app.services.system.redis_keys import KEYSPACE
@@ -18,8 +18,10 @@ SAMPLERS = [
     ui_runtime.CONTAINERS,
     ui_resources.HOST,
     INFERENCE,
-    # Only where a speech server is set: with none, it would read nothing.
+    # Only where a speech or hearing server is set: with none, each would
+    # read nothing.
     *([SPEECH] if speech_server.reach(settings) else []),
+    *([HEARING] if hearing_server.reach(settings) else []),
     KEYSPACE,
     QUEUES,
 ]

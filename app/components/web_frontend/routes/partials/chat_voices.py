@@ -18,6 +18,7 @@ voice.
 chat router does, where voice and a database are both installed.
 """
 
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -229,17 +230,17 @@ def add_voice_routes(router: APIRouter, mount: ChatSurface) -> None:
         )
 
     async def voice_part(
-        request: Request, db: AsyncSession, part: str, model_id: str
+        request: Request,
+        db: AsyncSession,
+        part: str,
+        pick: Callable[..., Awaitable[Any]],
+        model_id: str,
     ) -> Response:
         """What hears the caller, or speaks to them, on a chained call
         (``part``): the call setup's model, so spoken replies use it too.
         The voice stays as it is."""
         if not calls:
             raise HTTPException(status_code=404)
-        pick, does = {
-            chat_calls.HEARS: (profiles.hear_with, "hear"),
-            chat_calls.SPEAKS: (profiles.speak_with, "speak"),
-        }[part]
         try:
             setup = await pick(db, settings, model_id)
         except profiles.VoiceProfileError as error:
@@ -249,7 +250,7 @@ def add_voice_routes(router: APIRouter, mount: ChatSurface) -> None:
         profiles.apply(None, settings, ai_service, setup)
         return with_toast(
             await listing_response(request, db, mode=chat_calls.CHAIN, slot=part),
-            f"Calls now {does} with {model_id}.",
+            f"Calls now {chat_calls.VERBS[part]} with {model_id}.",
         )
 
     @router.post("/voices/hears", response_class=HTMLResponse)
@@ -258,7 +259,9 @@ def add_voice_routes(router: APIRouter, mount: ChatSurface) -> None:
         model_id: Annotated[str, Form()],
         db: AsyncSession = Depends(get_async_db),
     ) -> Response:
-        return await voice_part(request, db, chat_calls.HEARS, model_id)
+        return await voice_part(
+            request, db, chat_calls.HEARS, profiles.hear_with, model_id
+        )
 
     @router.post("/voices/speaks", response_class=HTMLResponse)
     async def speak_with(
@@ -266,7 +269,9 @@ def add_voice_routes(router: APIRouter, mount: ChatSurface) -> None:
         model_id: Annotated[str, Form()],
         db: AsyncSession = Depends(get_async_db),
     ) -> Response:
-        return await voice_part(request, db, chat_calls.SPEAKS, model_id)
+        return await voice_part(
+            request, db, chat_calls.SPEAKS, profiles.speak_with, model_id
+        )
 
     # Before the per-voice routes: "setup" is no voice id.
     def setup_response(

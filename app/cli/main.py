@@ -45,6 +45,7 @@ GROUPS: dict[str, tuple[str, str]] = {
     "auth": ("app.cli.auth", "app"),
     "ai": ("app.cli.ai", "app"),
     "storage": ("app.cli.storage_cli", "app"),
+    "audit": ("app.cli.audit_cli", "app"),
     "secrets": ("app.cli.secrets_cli", "app"),
     "mcp": ("app.cli.mcp_cli", "serve"),
     "mcp-tokens": ("app.cli.mcp_tokens_cli", "app"),
@@ -71,7 +72,7 @@ def _group(name: str) -> click.Command | None:
     module, attribute = GROUPS[name]
     try:
         found = getattr(importlib.import_module(module), attribute)
-    except (ImportError, AttributeError):
+    except ImportError, AttributeError:
         return None
     if not isinstance(found, typer.Typer):  # one command, not a group
         single = typer.Typer(add_completion=False)
@@ -146,8 +147,10 @@ def main_callback(
 async def run_command(command: Coroutine[Any, Any, T]) -> T:
     """Run an async command, then close the process-shared cache on the same
     loop: closed after the loop is gone, its Redis pool is torn down by the
-    garbage collector and prints "Event loop is closed" at exit."""
+    garbage collector and prints "Event loop is closed" at exit. What the
+    command left that must finish (its audit rows) is written first."""
     from app.core.cache import get_cache
+    from app.core.concurrency import drain
     from app.core.tools import current_admin
 
     # The CLI is the host's shell: its turns and tool calls answer an admin.
@@ -156,6 +159,7 @@ async def run_command(command: Coroutine[Any, Any, T]) -> T:
         return await command
     finally:
         current_admin.reset(admin)
+        await drain(timeout=5)
         await get_cache().aclose()
 
 
@@ -176,7 +180,7 @@ def main() -> None:
             click.echo()
         click.echo(f"Error: {e.format_message()}", err=True)
         sys.exit(2)
-    except (click.exceptions.Abort, KeyboardInterrupt):
+    except click.exceptions.Abort, KeyboardInterrupt:
         # User cancelled (e.g., Ctrl+C): Click's Abort for a sync command,
         # the loop's own KeyboardInterrupt for an async one
         sys.exit(1)

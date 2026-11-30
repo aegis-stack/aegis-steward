@@ -2,7 +2,7 @@
 or any at SPEECH_BASE_URL): where this process reaches it, what it lists and
 reports of itself, a line said in one of its voices, and its model unloaded
 or reloaded. The one client for it: the inference component tracks it (its
-health, its sampler, Overseer > Inference > Speech, the ``inference`` CLI
+health, its sampler, Overseer > Inference > Kokoro-FastAPI, the ``inference`` CLI
 and API) and ai[voice] lists its voices.
 
 A server with OpenAI's API alone reports its models and voices; what
@@ -26,9 +26,10 @@ NAME = "Kokoro-FastAPI"
 # Its id (SPEECH_SERVER, and the catalog's org for what it serves).
 SLUG = "kokoro_fastapi"
 # What a server of yours (speaking, hearing) is called on the Docker
-# network: the host, or its own compose service (``kokoro-fastapi``,
-# ``hearing``).
-DOCKER_HOSTS = {"host.docker.internal", "kokoro-fastapi", "hearing"}
+# network: the host, or its own compose service
+# (``inference[docker,kokoro_fastapi]``, ``inference[speaches]``, and
+# steward's own Parakeet ``hearing``).
+DOCKER_HOSTS = {"host.docker.internal", "kokoro-fastapi", "speaches", "hearing"}
 # Sent as a server of yours' key: without one the OpenAI client sends
 # OPENAI_API_KEY, the app's own, to a server that is not OpenAI.
 NO_KEY = "speech-server"
@@ -60,10 +61,10 @@ DEBUG = "ENABLE_DEBUG_ENDPOINTS"
 REPORTS = {"web/config": None, "dev/model": DEV, "debug/threads": DEBUG}
 # What each flag opens, for the reader told to turn it on.
 OPENS = {DEV: "its model's state, unload and reload", DEBUG: "its memory and threads"}
-UNSET = (
-    f"No speech server is set: run {NAME} and set SPEECH_BASE_URL, or add "
-    "inference[kokoro_fastapi]."
-)
+# How an app gets one: an address, or the stack's own.
+ADD = f"aegis add inference[{SLUG}]"
+HOW_TO_ADD = f"Run {NAME} and set SPEECH_BASE_URL in .env, or add it to the stack"
+UNSET = f"No speech server is set. {HOW_TO_ADD}: {ADD}."
 # Kokoro's voice names say their accent and gender (``af_heart``).
 ACCENTS = {
     "a": "General American",
@@ -107,8 +108,9 @@ class SpeechServerReading(BaseModel):
 
 
 class SpeechServerError(Exception):
-    """A call the server refused or never answered, said for its caller;
-    ``flag`` is the one left off where that is why (Kokoro-FastAPI's 403)."""
+    """A call a server of yours (speech or hearing) refused or never
+    answered, said for its caller; ``flag`` is the one left off where that
+    is why (Kokoro-FastAPI's 403)."""
 
     def __init__(self, message: str, flag: str | None = None) -> None:
         super().__init__(message)
@@ -128,7 +130,7 @@ def reach(settings: Any, setting: str = "SPEECH_BASE_URL") -> str | None:
     return settings.localhost_url(url, DOCKER_HOSTS, port)
 
 
-def _root(url: str) -> str:
+def root(url: str) -> str:
     """The server itself, where its own routes are: ``url`` less ``/v1``."""
     return url.rstrip("/").removesuffix("/v1")
 
@@ -161,18 +163,6 @@ async def voices(url: str) -> list[str]:
         return _names(await _get(client, url, "audio/voices"))
 
 
-async def answers(url: str) -> bool:
-    """Whether a server is up at ``url``: any answer counts, an error page
-    too; only one that cannot be reached, or does not answer in time, is
-    down. Asked of a speaking or a hearing server alike."""
-    try:
-        async with httpx.AsyncClient(timeout=WAIT_SECONDS) as client:
-            await client.get(url)
-    except httpx.HTTPError:
-        return False
-    return True
-
-
 def left_off(closed: list[str]) -> str:
     """What to start the server with to report the rest (``closed``, a
     reading's); empty with nothing closed."""
@@ -182,9 +172,10 @@ def left_off(closed: list[str]) -> str:
     return f"Start {NAME} with {flags} to see the rest."
 
 
-def unanswered(url: str) -> str:
-    """What to do where nothing answered at ``url``."""
-    return f"No speech server answered at {url}. Start it, or check SPEECH_BASE_URL."
+def unanswered(url: str, kind: str = "speech", setting: str = "SPEECH_BASE_URL") -> str:
+    """What to do where nothing answered at ``url`` (a ``kind`` server of
+    yours, set by ``setting``)."""
+    return f"No {kind} server answered at {url}. Start it, or check {setting}."
 
 
 def _shown(pairs: list[tuple[str, Any]]) -> list[tuple[str, str]]:
@@ -207,16 +198,23 @@ def figures(reading: SpeechServerReading) -> list[tuple[str, str]]:
     )
 
 
+def own_models(reading: SpeechServerReading) -> list[str]:
+    """The models it holds: OpenAI's names are aliases where it has one of
+    its own."""
+    own = [m for m in reading.models if m not in OPENAI_MODELS]
+    return own or list(reading.models)
+
+
 def facts(reading: SpeechServerReading) -> list[tuple[str, str]]:
     """The rest of what it reports, labelled, leaving out what it does not:
     Overseer's Server card and the CLI's. OpenAI's model names are aliases
     where the server has a model of its own."""
-    own = [m for m in reading.models if m not in OPENAI_MODELS]
-    aliases = [m for m in reading.models if m in OPENAI_MODELS] if own else []
+    own = own_models(reading)
+    aliases = [m for m in reading.models if m not in own]
     return _shown(
         [
             ("Backend", reading.backend),
-            ("Models", ", ".join(own or reading.models)),
+            ("Models", ", ".join(own)),
             ("Aliases", ", ".join(aliases)),
             ("Idle for", format_span(reading.idle_seconds)),
             ("Unloads in", format_span(reading.unloads_in)),
@@ -245,6 +243,18 @@ def _reported(found: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def answers(url: str) -> bool:
+    """Whether a server is up at ``url``: any answer counts, an error page
+    too; only one that cannot be reached, or does not answer in time, is
+    down. Asked of a speaking or a hearing server alike."""
+    try:
+        async with httpx.AsyncClient(timeout=WAIT_SECONDS) as client:
+            await client.get(url)
+    except httpx.HTTPError:
+        return False
+    return True
+
+
 async def read(url: str) -> SpeechServerReading:
     """The server at ``url`` as it answers now; unavailable, and why, where
     it cannot be read."""
@@ -253,7 +263,7 @@ async def read(url: str) -> SpeechServerReading:
             models, listing, *reports = await asyncio.gather(
                 _get(client, url, "models"),
                 _get(client, url, "audio/voices"),
-                *(_report(client, _root(url), path) for path in REPORTS),
+                *(_report(client, root(url), path) for path in REPORTS),
             )
         found = dict(zip(REPORTS, reports, strict=True))
         return SpeechServerReading(
@@ -276,18 +286,26 @@ async def charted(kind: str, seconds: float) -> None:
     await series.record({LATENCY[kind]: seconds})
 
 
-async def _post(url: str, body: Any = None, flag: str | None = None) -> bytes:
-    """What the server answers a POST to ``url`` with; ``SpeechServerError``
-    where it does not, naming ``flag`` where that keeps the route shut (403)."""
+async def call(
+    url: str,
+    body: Any = None,
+    flag: str | None = None,
+    *,
+    method: str = "POST",
+    kind: str = "speech",
+) -> bytes:
+    """What a ``kind`` server of yours answers ``method`` on ``url`` with;
+    ``SpeechServerError`` where it does not, naming ``flag`` where that
+    keeps the route shut (403)."""
     try:
         async with httpx.AsyncClient(timeout=SAY_SECONDS) as client:
-            answer = await client.post(url, json=body)
+            answer = await client.request(method, url, json=body)
     except httpx.HTTPError as exc:
-        raise SpeechServerError(f"The speech server did not answer: {exc!r}") from exc
+        raise SpeechServerError(f"The {kind} server did not answer: {exc!r}") from exc
     if flag and answer.status_code == httpx.codes.FORBIDDEN:
         raise SpeechServerError(left_off([flag]), flag)
     if not answer.is_success:
-        raise SpeechServerError(f"The speech server refused ({answer.status_code}).")
+        raise SpeechServerError(f"The {kind} server refused ({answer.status_code}).")
     return answer.content
 
 
@@ -296,7 +314,7 @@ async def say(url: str, text: str, voice: str) -> bytes:
     ``SpeechServerError`` where it cannot."""
     body = {"model": MODEL, "input": text, "voice": voice, "response_format": "mp3"}
     started = time.perf_counter()
-    audio = await _post(f"{url.rstrip('/')}/audio/speech", body)
+    audio = await call(f"{url.rstrip('/')}/audio/speech", body)
     await charted("file", time.perf_counter() - started)
     return audio
 
@@ -306,7 +324,7 @@ async def move(url: str, action: str) -> None:
     action than ``ACTIONS``, ``SpeechServerError`` where the server refuses."""
     if action not in ACTIONS:
         raise ValueError(f"No action {action}: unload or reload.")
-    await _post(f"{_root(url)}/dev/{action}", flag=DEV)
+    await call(f"{root(url)}/dev/{action}", flag=DEV)
 
 
 def traits(name: str) -> tuple[str, str] | None:

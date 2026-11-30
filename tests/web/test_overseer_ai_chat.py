@@ -26,7 +26,7 @@ from app.services.ai.models import (
     MessageRole,
 )
 from tests.web.dom import one, select, text, triggers
-from tests.web.overseer import AI, sign_in, status_with
+from tests.web.overseer import AI, VIEWER, sign_in, status_with
 
 # An agent is a saved row: its drawer needs an AI persistence backend.
 persisted = pytest.mark.skipif(
@@ -55,7 +55,7 @@ def _conversation() -> Conversation:
         title="Hello",
         provider=AIProvider.OLLAMA,
         model="llama3",
-        metadata={"user_id": OVERSEER.user},
+        metadata={"user_id": VIEWER},
         messages=[
             ConversationMessage(
                 id="m1",
@@ -158,6 +158,9 @@ def test_other_pages_carry_the_drawer_and_it_fetches_the_surface(
     html = client.get(PAGE).text
     assert not select(html, "#chat")
     assert one(html, "#chat-fab") is not None
+    # Signed out, the app's own drawer sends its user to sign in: only a
+    # drawer with an entry of its own takes them back there.
+    assert not select(html, "#chat-drawer-body[data-signed-out]")
     drawer = client.get(f"{CHAT}/drawer").text
     assert len(select(drawer, "#chat")) == 1
 
@@ -437,7 +440,6 @@ def test_the_hooks_the_scripts_read_are_the_ones_the_markup_emits(
             "chat-live",
             "chat-call",
             "chat-mute",
-            "chat-live-turn",
             "chat-stage",
             "chat-stage-front",
             "chat-stage-strip",
@@ -655,3 +657,27 @@ def test_an_app_mounts_the_surface_again_for_its_own_agent(
     # The agent drawer is the Overseer's editor; this mount has none.
     response = TestClient(app).get("/helper/messages/c1/m2/agent")
     assert response.status_code == 404
+
+
+def test_each_admin_holds_their_own_chats(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The section, the drawer and a reply's agent read the signed-in
+    admin's own conversations (``sign_in``'s user), as the chat API does:
+    never one history every admin shares."""
+    asked: list[str] = []
+
+    async def conversations(chat: ChatSurface) -> list[Conversation]:
+        asked.append(chat.user)
+        return []
+
+    async def find(chat: ChatSurface, conversation_id: str) -> Conversation | None:
+        asked.append(chat.user)
+        return None
+
+    monkeypatch.setattr(chat_surface, "conversations", conversations)
+    monkeypatch.setattr(chat_surface, "find_conversation", find)
+    _chat_page(client)
+    client.get(f"{CHAT}/drawer")
+    client.get(f"{CHAT}/messages/c1/m2/agent")
+    assert asked and set(asked) == {VIEWER}, asked

@@ -2,9 +2,9 @@
 OpenAI client at SPEECH_BASE_URL, sent only what its profile (``SERVERS``)
 says it takes.
 
-Its voices go by ids of their own (``local_server:af_heart``): a voice's
-id says its provider, and the server is sent the name it knows
-(``served_as``). Any such id is one of its
+Its voices go by ids of their own (``local_server:af_heart``), since a
+voice's id says its provider; the
+server is sent the name it knows (``served_as``). Any such id is one of its
 voices (``voice_of``), so a profile on one opens before the server has been
 asked; a listing has those it is known to have, and the rest once it has
 been asked for them (``ask_for_voices``).
@@ -28,6 +28,7 @@ from ..models import (
     SpeechResult,
     TTSProvider,
     VoiceInfo,
+    server_url,
 )
 from .providers import OpenAITTSProvider
 
@@ -37,11 +38,11 @@ PROVIDER_ID = TTSProvider.LOCAL_SERVER.value
 PREFIX = f"{PROVIDER_ID}:"
 
 
-# Kokoro v1.0's English voices, the ones Kokoro-FastAPI has before it is
-# asked. The prefix is the language or accent and the gender
-# (``speech_server.traits``); Kokoro names no tone. Each is named by its id:
-# half share a name with an OpenAI or Gemini voice (af_alloy, af_kore), and a
-# second "Alloy" would read as the same one.
+# Kokoro v1.0's English voices, as Kokoro-FastAPI ships them. The
+# prefix is the language or accent and the gender (``speech_server.traits``);
+# Kokoro names no tone. Each is named by its id: half share a name with an
+# OpenAI or Gemini voice (af_alloy, af_kore), and a second "Alloy" would read
+# as the same one.
 KOKORO_VOICES = tuple(
     (
         "af_heart af_alloy af_aoede af_bella af_jessica af_kore af_nicole af_nova "
@@ -141,7 +142,7 @@ class ServerTTSProvider(OpenAITTSProvider):
         return super()._speech_kwargs(request) | {"voice": voice}
 
     async def synthesize(self, request: SpeechRequest) -> SpeechResult:
-        """The whole file, charted with how long it took (Inference > Speech)."""
+        """The whole file, charted with how long it took (its Inference page)."""
         started = time.perf_counter()
         said = await super().synthesize(request)
         await speech_server.charted("file", time.perf_counter() - started)
@@ -177,5 +178,5 @@ def ask_for_voices() -> None:
     address (``library.load_once``); nothing where none is set."""
     from app.core.config import settings
 
-    if url := speech_server.reach(settings):
+    if url := server_url(TTSProvider.LOCAL_SERVER, settings):
         library.load_once(PREFIX + url, lambda: fill(url))

@@ -143,7 +143,7 @@ class TestDrawing:
     def test_its_example_call_runs_in_code_mode(self) -> None:
         """Code mode's tools take keywords only: an example passing kind and
         payload by position is copied as written and refused ("does not
-        accept positional arguments"), a retry per card (2026-11-23)."""
+        accept positional arguments"), a retry per card."""
         import ast
         import re
 

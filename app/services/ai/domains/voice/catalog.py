@@ -8,7 +8,6 @@ doesn't require database storage.
 
 from typing import Any
 
-from . import local
 from .models import (
     DEFAULT_TTS_MODELS,
     INSTRUCTED_TTS_MODELS,
@@ -259,24 +258,6 @@ _STT_PROVIDERS: list[ProviderInfo] = [
         is_local=False,
         description="Ultra-fast Whisper inference via Groq",
     ),
-    ProviderInfo(
-        id=STTProvider.FASTER_WHISPER.value,
-        name="Faster Whisper",
-        type="stt",
-        requires_api_key=False,
-        api_key_env_var=None,
-        is_local=True,
-        description="Optimized local Whisper using CTranslate2",
-    ),
-    ProviderInfo(
-        id=STTProvider.WHISPER_LOCAL.value,
-        name="Whisper (Local)",
-        type="stt",
-        requires_api_key=False,
-        api_key_env_var=None,
-        is_local=True,
-        description="Local Whisper via HuggingFace Transformers",
-    ),
 ]
 
 _STT_MODELS: list[ModelInfo] = [
@@ -315,51 +296,8 @@ _STT_MODELS: list[ModelInfo] = [
         description="High accuracy Whisper Large v3 on Groq",
         supports_streaming=False,
     ),
-    # Faster Whisper (local)
-    ModelInfo(
-        id="large-v3",
-        name="Large v3",
-        provider_id=STTProvider.FASTER_WHISPER.value,
-        quality="hd",
-        description="Large v3 model for high accuracy",
-        supports_streaming=False,
-    ),
-    ModelInfo(
-        id="medium",
-        name="Medium",
-        provider_id=STTProvider.FASTER_WHISPER.value,
-        quality="standard",
-        description="Medium model for balanced speed/accuracy",
-        supports_streaming=False,
-    ),
-    ModelInfo(
-        id="small",
-        name="Small",
-        provider_id=STTProvider.FASTER_WHISPER.value,
-        quality="standard",
-        description="Small model for faster inference",
-        supports_streaming=False,
-    ),
-    # Whisper Local (HuggingFace)
-    ModelInfo(
-        id="openai/whisper-large-v3",
-        name="Whisper Large v3",
-        provider_id=STTProvider.WHISPER_LOCAL.value,
-        quality="hd",
-        description="HuggingFace Whisper Large v3",
-        supports_streaming=False,
-    ),
-    ModelInfo(
-        id="openai/whisper-medium",
-        name="Whisper Medium",
-        provider_id=STTProvider.WHISPER_LOCAL.value,
-        quality="standard",
-        description="HuggingFace Whisper Medium",
-        supports_streaming=False,
-    ),
-    *local.STT_MODELS,
 ]
-_STT_PROVIDERS += [local.STT_PROVIDER, hearing_server.PROVIDER]
+_STT_PROVIDERS += [hearing_server.PROVIDER]
 _STT_MODELS += hearing_server.MODELS
 _STT_BY_ID = {m.id: m for m in _STT_MODELS}
 
@@ -461,15 +399,18 @@ def get_stt_providers() -> list[ProviderInfo]:
 
 
 def get_stt_models(provider_id: str | None = None) -> list[ModelInfo]:
-    """Get STT models, optionally filtered by provider."""
+    """Get STT models (with a hearing server's, listed so far), optionally
+    filtered by provider."""
+    hearing_server.ask_for_models()
+    models = [*_STT_MODELS, *hearing_server.LISTED.values()]
     if provider_id is None:
-        return _STT_MODELS.copy()
-    return [m for m in _STT_MODELS if m.provider_id == provider_id]
+        return models
+    return [m for m in models if m.provider_id == provider_id]
 
 
 def get_stt_model(model_id: str) -> ModelInfo | None:
     """A hearing model by id; None for one the catalog does not know."""
-    return _STT_BY_ID.get(model_id)
+    return _STT_BY_ID.get(model_id) or hearing_server.LISTED.get(model_id)
 
 
 def get_current_voice_config(settings: Any) -> dict[str, Any]:

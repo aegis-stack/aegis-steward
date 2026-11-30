@@ -37,10 +37,19 @@ if a worker is present, or `add-api-endpoint` for a synchronous route).
 1. Write the failing test first for the job function's behavior, independent
    of the schedule. Confirm it fails for the right reason.
 2. Write the job as an `async def` taking no arguments that does one unit of
-   work.
+   work. A job over many items (owners, projects, connections) is a sweep:
+   the job returns the items' ids and a second function does one item in a
+   session of its own, declared as the entry's `each=` (step 3). The
+   scheduler runs the sweep and queues a worker task per item
+   (`<job>_each`, claimed so it is queued once), and the queue runs them at
+   its concurrency; without a worker the sweep does them one after another,
+   one item's failure logged and kept from the rest (the run then fails).
+   The job reads its ids with `read_items` (`app/core/schedule.py`). Never
+   await each item's work in a loop yourself, and never cap a run with a
+   batch-size setting. Finance's `jobs.py` is the shape.
 3. Add a `ServiceJob` to the service's `JOBS`: the function, a stable id, a display
    name, and the trigger as `add_job` keyword arguments (for example
-   `{"trigger": "cron", "hour": 3}`).
+   `{"trigger": "cron", "hour": 3}`); a sweep adds `each=`.
 4. Keep the job idempotent: a schedule can fire late or twice, and a failed
    write-back runs it again, so a run must be safe to repeat.
 5. Run the gates and fix anything red.
@@ -50,10 +59,16 @@ if a worker is present, or `add-api-endpoint` for a synchronous route).
 - `make check`: lint, typecheck, and test. With a worker,
   `tests/components/test_scheduler_jobs.py` fails if a scheduled name is not a
   registered worker task.
+- `patterns check --strict`: blocks a job, or a function it calls, that
+  awaits an item's work in a loop (`task.fan-out`).
 
 ## Pitfalls
 
 - A job function that is not in some service's `JOBS` never runs.
+- A loop that awaits each item's model or provider call does them one after
+  another: one slow item holds up every item behind it, and a batch limit
+  added to bound the run leaves the rest for the next one. Queue a task per
+  item instead.
 - A `scheduled_jobs.py` without `JOBS`, or two entries sharing an id or a
   function name, fails at startup rather than scheduling the wrong thing.
 - Do not call `scheduler.add_job(...)` for a service job in `main.py`: with a

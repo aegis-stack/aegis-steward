@@ -30,16 +30,16 @@ API = "/api/v1/voice"
 # A voice said: by the voice in the path, or as a field beside the line.
 SAY = f"{API}/preview"
 PREVIEW = f"{SAY}/"
-# The speech server's own page (Inference > Speech), where the inference
+# The speech server's own page (Inference > Kokoro-FastAPI), where the inference
 # component tracks it: what it reports of itself, its model, its charts.
 SPEECH_PAGE = discovery.optional(
-    "app.components.web_frontend.overseer_inference", "SPEECH_PAGE"
+    "app.components.web_frontend.overseer_inference_speech", "SPEECH_PAGE"
 )
 
 
 def _shipped_marks() -> dict[str, str]:
-    """The mark of each provider that runs in the app, or a server of its
-    own, which no catalog org holds, as the static route serves it."""
+    """The mark of each provider a server of yours runs, which no catalog
+    org holds, as the static route serves it."""
     from app.services.ai.service import TTSProvider
 
     return {TTSProvider.LOCAL_SERVER.value: static_url("marks/kokoro.png")}
@@ -154,7 +154,7 @@ async def _editor(db: AsyncSession, query: Mapping[str, str]) -> dict[str, Any]:
         "step": step,
         "chosen_listen": _speak(view.voice, view.model),
         # Each provider's logo, served by the AI page's icon route; one
-        # that runs in the app has no catalog org, so its mark ships here.
+        # a server of yours runs has no catalog org, so its mark ships here.
         "marks": _shipped_marks()
         | {p: icon_url(logo.org) for p, logo in view.logos.items()},
         # The accent checklist follows the other filters: a new id when its

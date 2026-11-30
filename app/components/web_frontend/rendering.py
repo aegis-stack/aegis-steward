@@ -10,13 +10,12 @@ from collections.abc import Iterable
 from hashlib import sha1
 import json
 from typing import Any, TypeVar
-from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, Request
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
-from starlette.responses import RedirectResponse, Response
+from starlette.responses import Response
 
 from app.components.backend.middleware.security_headers import csp_nonce
 from app.components.backend.security import honeypot
@@ -29,7 +28,7 @@ from app.components.web_frontend.nav import native, section
 from app.components.web_frontend.themes import theme_named, themes
 from app.core import series
 from app.core.config import settings
-from app.core.formatting import site_path
+from app.core.formatting import with_query
 from app.core.time import zone_named
 from app.services.finance.account_menu import ACCOUNT_THINGS
 from app.services.shared.deps import operator_refusal
@@ -69,12 +68,12 @@ templates.env.globals["registration_enabled"] = registration_enabled
 
 def guest_sign_in() -> str | None:
     """The Turnstile site key the "Continue as guest" button renders ("" while
-    the check is off), or None on a stack without guest sign-in."""
-    if not hasattr(settings, "GUEST_SESSION_HOURS"):
+    the check is off), or None where the page offers no guest sign-in."""
+    if not getattr(settings, "GUEST_ON_SIGN_IN_PAGE", False):
         return None
     from app.components.backend.security import turnstile  # auth[guest] only
 
-    return settings.TURNSTILE_SITE_KEY if turnstile.enabled() else ""
+    return turnstile.site_key()
 
 
 templates.env.globals["guest_sign_in"] = guest_sign_in
@@ -133,6 +132,11 @@ def hx_load(url: str) -> Markup:
     )
 
 
+# The bodies of the one modal and the one side drawer (layout.html's
+# ``dialog`` and ``drawer``), which their openers and forms answer into.
+DIALOG_BODY, DRAWER_BODY = "#dialog-body", "#drawer-body"
+
+
 def hx_dialog(url: str, extra: str = "") -> Markup:
     """The attributes for "open this in the one modal" (pattern 4), so no
     template has to remember which element the dialog swaps into.
@@ -147,7 +151,7 @@ def hx_dialog(url: str, extra: str = "") -> Markup:
     a row-form's opener ("I can't open a new one until I refresh").
     Saying ``innerHTML`` here costs nothing and cannot be borrowed
     against, and it fixes every opener at once."""
-    return hx_into(url, "#dialog-body", extra)
+    return hx_into(url, DIALOG_BODY, extra)
 
 
 def hx_drawer(url: str) -> Markup:
@@ -155,14 +159,14 @@ def hx_drawer(url: str) -> Markup:
     is edited in beside the page, without the address bar naming it (the
     list-driven ``drawer_sync`` does that). Same stated swap as
     ``hx_dialog``, for the same reason."""
-    return hx_into(url, "#drawer-body")
+    return hx_into(url, DRAWER_BODY)
 
 
-def hx_into(url: str, target: str, extra: str = "") -> Markup:
-    """The attributes for "get ``url`` into ``target``": its swap stated
-    (``hx_dialog`` says why), ``extra`` riding along."""
+def hx_into(url: str, target: str, extra: str = "", *, verb: str = "get") -> Markup:
+    """The attributes for "get ``url`` into ``target``" (or ``verb`` it):
+    its swap stated (``hx_dialog`` says why), ``extra`` riding along."""
     return Markup(
-        f'hx-get="{escape(url)}" hx-target="{target}" hx-swap="innerHTML" {extra}'
+        f'hx-{verb}="{escape(url)}" hx-target="{target}" hx-swap="innerHTML" {extra}'
     )
 
 
@@ -171,9 +175,13 @@ def hx_dialog_post(url: str, extra: str = "") -> Markup:
     the answer back into the dialog, which is how a 422 re-renders the
     form with its errors (pattern 1 inside pattern 4); ``extra`` rides
     along. States its swap for the same reason ``hx_dialog`` does."""
-    return Markup(
-        f'hx-post="{escape(url)}" hx-target="#dialog-body" hx-swap="innerHTML" {extra}'
-    )
+    return hx_into(url, DIALOG_BODY, extra, verb="post")
+
+
+def hx_drawer_post(url: str) -> Markup:
+    """``hx_dialog_post`` for the side drawer: the answer is the drawer the
+    form or button was pressed in, never the modal over it."""
+    return hx_into(url, DRAWER_BODY, verb="post")
 
 
 def hx_post(url: str, extra: str = "") -> Markup:
@@ -319,28 +327,6 @@ def drawer_state(param: str, url: str | None) -> dict[str, str | None]:
     return {"open_drawer": url, "drawer_param": param}
 
 
-def with_query(path: str, **params: str | list[str] | None) -> str:
-    """``path`` with the given query parameters, leaving out empty ones; a
-    list (a multi-select's picks) repeats its key once per value."""
-    pairs = [
-        (key, value)
-        for key, given in params.items()
-        for value in (given if isinstance(given, list) else [given])
-        if value
-    ]
-    query = urlencode(pairs)
-    return f"{path}?{query}" if query else path
-
-
-def refused_sign_in(path: str, reason: str, next: str) -> RedirectResponse:
-    """Back to the sign-in page at ``path`` saying why (``?error=``), still
-    headed for ``next``."""
-    return RedirectResponse(
-        url=with_query(path, error=reason, next=site_path(next, "") or None),
-        status_code=303,
-    )
-
-
 def chips(
     path: str,
     param: str,
@@ -424,6 +410,7 @@ templates.env.globals["hx_dialog"] = hx_dialog
 templates.env.globals["hx_drawer"] = hx_drawer
 templates.env.globals["hx_dialog_post"] = hx_dialog_post
 templates.env.filters.update(FILTERS)
+templates.env.globals["hx_drawer_post"] = hx_drawer_post
 
 
 SHELL_LAYOUT = "layouts/app_shell.html"

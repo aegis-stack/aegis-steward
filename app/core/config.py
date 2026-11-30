@@ -454,18 +454,13 @@ class Settings(
         ),
     ] = True
 
-    # Batch sentiment scoring of conversations. OFF by default: the job
-    # spends model tokens on every unscored conversation.
+    # Sentiment scoring, OFF by default: it spends model tokens.
     AI_SENTIMENT_ENABLED: Annotated[
         bool,
         Configurable(
-            "service_ai",
-            "Score conversations' sentiment in batches (spends model tokens)",
+            "service_ai", "Score every conversation's sentiment (spends model tokens)"
         ),
     ] = False
-    AI_SENTIMENT_BATCH_LIMIT: Annotated[
-        int, Configurable("service_ai", "Conversations scored per batch")
-    ] = 20
 
     # Provider API Keys (optional - many providers offer free tiers)
     # Optional for the public provider (LLM7.io): keyless requests use

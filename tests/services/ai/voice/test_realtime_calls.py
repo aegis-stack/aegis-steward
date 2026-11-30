@@ -97,6 +97,12 @@ async def _priced(session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> Non
 # Saves a turn, then reads the conversation back to check it: two reads
 # by construction, not a loop.
 @pytest.mark.queryspy(allow_n_plus_one=True)
+def _mine(conversation_id: str) -> Any:
+    """This test's ledger rows: a live call another test drove through the
+    app's own sessions (``test_chat_live``) commits its rows for good."""
+    return select(LLMUsage).where(LLMUsage.conversation_id == conversation_id)
+
+
 class TestATurn:
     def test_a_turn_is_what_you_said_what_she_said_and_her_steps(self) -> None:
         log = TurnLog()
@@ -300,7 +306,7 @@ class TestACallKnowsWhoSheIs:
     ) -> None:
         """It has no realtime API: the agent's session runs on the app's own
         chain around it, and a realtime model is still called by name."""
-        from app.services.ai.domains.voice.cascade.connection import (
+        from app.services.ai.domains.voice.cascade.call import (
             CascadeRealtimeModel,
         )
 
@@ -319,7 +325,7 @@ class TestACallKnowsWhoSheIs:
         not minutes of local prefill), and is not warmed: a warm-up is a
         local cache's, and a cloud one bills the prompt for it."""
         from app.core.config import settings
-        from app.services.ai.domains.voice.cascade.connection import (
+        from app.services.ai.domains.voice.cascade.call import (
             CascadeRealtimeModel,
         )
 
@@ -395,7 +401,7 @@ class TestACallKnowsWhoSheIs:
         nothing off (2026-11-22). It is seeded with the thread as past
         turns, its instructions the manners; the backend's prompt keeps
         the thread as every engine's does."""
-        from app.services.ai.domains.voice.live_engines import LIVE_HANDS_OFF
+        from app.services.ai.domains.voice.live_engines import GPT_LIVE_MANNERS
 
         _, realtime = await _built(
             monkeypatch,
@@ -410,12 +416,53 @@ class TestACallKnowsWhoSheIs:
 
         told = realtime["model_settings"]["openai_live_instructions"]
         assert told.startswith("Keep it short.")
-        assert LIVE_HANDS_OFF in told
+        assert GPT_LIVE_MANNERS in told
         assert "how is the browser built?" not in told
         asked, answered = realtime["message_history"]
         assert asked.parts[0].content == "how is the browser built?"
         assert answered.parts[0].content == "On htmx."
         assert "how is the browser built?" in realtime["instructions"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "model", ["openai:gpt-realtime-2.1", "google:gemini-3.8-live"]
+    )
+    async def test_only_gpt_live_is_told_when_to_hand_off_and_cut_in(
+        self, monkeypatch: pytest.MonkeyPatch, model: str
+    ) -> None:
+        """GPT-Live owns its turn-taking and hands its work off, so its
+        manners say how; every other engine's turns are its detector's
+        (``_model_settings``) and it does the work itself."""
+        from app.services.ai.domains.voice.live_engines import GPT_LIVE_MANNERS
+
+        _, realtime = await _built(
+            monkeypatch, model=model, instructions="Keep it short."
+        )
+
+        assert GPT_LIVE_MANNERS not in realtime["system_prompt"]
+
+    @pytest.mark.asyncio
+    async def test_gpt_live_holds_its_filler_until_a_wait_is_long(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Asked at once (OpenAI's default) for a word while its backend
+        works, GPT-Live's voice opened a call "Hi again - what Hi, good to
+        have you back" (2026-11-29). Pydantic AI has no setting for the
+        delay, so the call's model adds it to the session it starts."""
+        from app.services.ai.domains.voice import gpt_live
+
+        _, live = await _built(monkeypatch, model="openai:gpt-live-1")
+        _, other = await _built(monkeypatch, model="google:gemini-3.8-live")
+
+        config = live["model"]._session_config(
+            instructions="", tools=None, messages=[], settings={}, native_tools=[]
+        )
+        assert (
+            config["delegation"]["acknowledgement_delay_ms"]
+            == gpt_live.ACKNOWLEDGE_AFTER_MS
+        )
+        assert config["delegation"]["responses"]["model"]
+        assert other["model"] == "google:gemini-3.8-live"
 
     @pytest.mark.asyncio
     async def test_gpt_lives_voice_hears_the_window_her_prompt_replays(
@@ -511,6 +558,8 @@ async def _built(
     from app.services.ai.models import Conversation
     from app.services.ai.service import chat
 
+    # GPT-Live's model is built here (``gpt_live.for_call``), key and all.
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
     config = agent_loader.default_agent_config()
     conversation = Conversation(id="c", provider=AIProvider.GOOGLE, model="m")
     if held:
@@ -793,7 +842,9 @@ class TestTheLedger:
             rates=await calls.realtime_price("gpt-realtime-2.1"),
         )
 
-        (row,) = (await async_db_session.exec(select(LLMUsage))).all()
+        row = await async_db_session.get(LLMUsage, row_id)
+
+        assert row is not None
         assert (row.action, row.model_id, row.conversation_id) == (
             "realtime",
             "gpt-realtime-2.1",
@@ -826,7 +877,8 @@ class TestTheLedger:
         await calls.bill_realtime(db, row_id, usage, seconds=90, rates=rates)
         await calls.bill_realtime(db, row_id, usage, seconds=120, rates=rates)
 
-        (row,) = (await async_db_session.exec(select(LLMUsage))).all()
+        row = await async_db_session.get(LLMUsage, row_id)
+        assert row is not None
         assert row.total_cost == pytest.approx(0.10)  # two minutes at $0.05
         assert row.audio_seconds == pytest.approx(120)
 
@@ -852,7 +904,8 @@ class TestTheLedger:
         )
 
         assert cost == pytest.approx(0.05 + 0.15 + 0.06)  # a minute, then tokens
-        (row,) = (await async_db_session.exec(select(LLMUsage))).all()
+        row = await async_db_session.get(LLMUsage, row_id)
+        assert row is not None
         assert row.total_cost == pytest.approx(cost)
 
     @pytest.mark.asyncio
@@ -886,7 +939,7 @@ class TestTheLedger:
             alongside=hang_up,
         )
 
-        (row,) = (await async_db_session.exec(select(LLMUsage))).all()
+        (row,) = (await async_db_session.exec(_mine(conversation.id))).all()
         voice = (row.audio_seconds or 0) * 0.05 / 60
         tokens = 100 * 0.15e-6 + 40 * 0.60e-6  # the fake session's usage
         assert row.total_cost - voice == pytest.approx(tokens)
@@ -1073,7 +1126,7 @@ class TestDrivingACall:
             40,
         )
         assert reply.metadata["cost"] == pytest.approx(saved[0])
-        (row,) = (await async_db_session.exec(select(LLMUsage))).all()
+        (row,) = (await async_db_session.exec(_mine(conversation.id))).all()
         assert (row.action, row.model_id) == ("realtime", "gemini-3.8-live")
         assert row.total_cost > 0  # priced at the catalog's Gemini rates
 
@@ -1141,7 +1194,7 @@ class TestDrivingACall:
             alongside=alongside,
         )
 
-        (row,) = (await async_db_session.exec(select(LLMUsage))).all()
+        (row,) = (await async_db_session.exec(_mine(conversation.id))).all()
         assert named == [row.id]
         assert await calls.handed_off_call() is None  # the call's only
 
@@ -1166,7 +1219,7 @@ class TestDrivingACall:
         during: list[tuple[float, float]] = []
 
         async def on_saved(cost: float) -> None:
-            (row,) = (await async_db_session.exec(select(LLMUsage))).all()
+            (row,) = (await async_db_session.exec(_mine(conversation.id))).all()
             during.append((cost, row.total_cost))
 
         async def alongside(session: object) -> None:
@@ -1186,7 +1239,7 @@ class TestDrivingACall:
         )
 
         assert during == [(pytest.approx(0.05), pytest.approx(0.05))]
-        (row,) = (await async_db_session.exec(select(LLMUsage))).all()
+        (row,) = (await async_db_session.exec(_mine(conversation.id))).all()
         assert row.total_cost == pytest.approx(0.075)  # 90 seconds
         assert row.conversation_id == conversation.id
 

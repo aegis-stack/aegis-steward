@@ -122,6 +122,8 @@ class LlamaCppEngine(BaseInferenceEngine):
     DEFAULT_URL = "http://localhost:8080"
     START = " ".join(router_command("<folder>", 8080, 32768))
     ADD_MODEL = "a .gguf in its --models-dir (make llama links Ollama's in)"
+    # ``/metrics`` counts tokens and requests, never memory.
+    REPORTS_MEMORY = False
 
     async def _read(
         self,
@@ -193,7 +195,7 @@ class LlamaCppEngine(BaseInferenceEngine):
         router's are as it says, and it loads and frees them."""
         try:
             listing, props, loaded = await self._read()
-        except (httpx.HTTPError, ValueError):
+        except httpx.HTTPError, ValueError:
             return InferenceServerStatus(available=False)
         served = _served(listing, props, loaded)
         return InferenceServerStatus(

@@ -12,6 +12,7 @@ from app.components.worker.tasks.chat_tasks import (
     announce_approval_task,
     fold_conversation_task,
     read_photo_task,
+    score_conversation_task,
     warm_chat_task,
 )
 from app.components.worker.tasks.document_tasks import extract_document_task
@@ -83,6 +84,9 @@ class WorkerSettings:
         # result kept, so its job id (one per model, ``enqueue_warm``) is
         # free again once it ends.
         functions.append(func(warm_chat_task, timeout=15 * 60, keep_result=0))
+    if present("app.services.ai.domains.chat.sentiment"):
+        # A conversation's sentiment, a task each.
+        functions.append(score_conversation_task)
     if present("app.services.rag"):
         # A batch waits for the one model this process embeds with.
         functions.append(func(embed_files_task, timeout=30 * 60))

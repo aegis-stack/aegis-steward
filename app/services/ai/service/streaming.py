@@ -17,7 +17,6 @@ from pydantic_ai.messages import (
     PartStartEvent,
     TextPart,
     TextPartDelta,
-    ThinkingPart,
 )
 from pydantic_ai.run import AgentRunResultEvent
 
@@ -50,11 +49,10 @@ from app.services.ai.service.base import (
 )
 from app.services.ai.service.chat import ChatMixin, reply_metadata
 from app.services.ai.service.trace import (
-    Heard,
     record_tool_call,
     record_tool_result,
     script_reads,
-    thinking_notice,
+    step_notice,
     tool_notice,
 )
 
@@ -153,7 +151,6 @@ class StreamingMixin(ChatMixin):
             raise AIServiceError("AI service is disabled")
 
         try:
-            current = self.config
             setup = await self._assemble_turn(
                 message,
                 conversation_id=conversation_id,
@@ -170,6 +167,9 @@ class StreamingMixin(ChatMixin):
             )
             conversation = setup.conversation
             agent_config = setup.agent_config  # usage is attributed to the agent
+            # What answers: the agent's pinned model on its provider, else
+            # the active one. The turn is priced at it and reports it.
+            current = self.config.for_agent(agent_config)
 
             streaming_conv = StreamingConversation(conversation=conversation)
             streaming_conv.reset_stream()
@@ -221,25 +221,14 @@ class StreamingMixin(ChatMixin):
                     async for event in interleave(events, reads):
                         text_chunk = ""
                         turn_clock.observe(event)
-                        if isinstance(event, Heard):
-                            # A read the running script made, as it starts.
-                            yield tool_notice(
-                                event.name,
-                                args=event.args,
-                                message_id=message_id,
-                                conversation_id=conversation.id,
-                                stream_delta=stream_delta,
-                                inside=True,
-                            )
-                            continue
-                        if isinstance(event, PartStartEvent) and isinstance(
-                            event.part, ThinkingPart
-                        ):
-                            yield thinking_notice(
-                                message_id=message_id,
-                                conversation_id=conversation.id,
-                                stream_delta=stream_delta,
-                            )
+                        notice = step_notice(
+                            event,
+                            message_id=message_id,
+                            conversation_id=conversation.id,
+                            stream_delta=stream_delta,
+                        )
+                        if notice is not None:
+                            yield notice
                             continue
                         if isinstance(event, PartStartEvent) and isinstance(
                             event.part, TextPart
@@ -250,11 +239,8 @@ class StreamingMixin(ChatMixin):
                         ):
                             text_chunk = event.delta.content_delta
                         elif isinstance(event, FunctionToolCallEvent):
-                            # Text streamed before a tool call is running
-                            # commentary ("let me check..."), not the answer.
-                            # Reset accumulation so the saved message and final
-                            # chunk carry only what follows the last tool call,
-                            # and notify the UI which tool is running.
+                            # Text before a tool call is commentary ("let me
+                            # check..."): the answer is what follows the last.
                             streaming_conv.accumulated_content = ""
                             record_tool_call(tool_trace, event)
                             yield tool_notice(
@@ -320,9 +306,6 @@ class StreamingMixin(ChatMixin):
                 # from history can still expand what each run did.
                 ai_message.metadata["tool_trace"] = tool_trace
 
-            # The model that answered: an agent's pin, else the global. It
-            # is what the turn is priced at and what the message reports.
-            answered_by = current.for_agent(agent_config).model
             # One price lookup: the ledger row's cost is the message's.
             cost = await self._record_usage(
                 chat_action(agent_config.slug),
@@ -330,7 +313,7 @@ class StreamingMixin(ChatMixin):
                 user_id,
                 duration_ms=response_time_ms,
                 conversation_id=conversation.id,
-                model=answered_by,
+                model=current.model,
             )
             # Extractions recorded mid-run outlive the image AND the
             # thread: they belong to the user, so a new conversation
@@ -341,7 +324,7 @@ class StreamingMixin(ChatMixin):
             final_metadata = await reply_metadata(
                 conversation.id,
                 provider=current.provider,
-                model=answered_by,
+                model=current.model,
                 response_time_ms=response_time_ms,
                 timing=timing,
                 tool_trace=tool_trace,

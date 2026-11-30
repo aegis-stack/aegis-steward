@@ -4,11 +4,15 @@ from app.core.schedule import LONG_RUNNING, ServiceJob
 from app.services.finance.jobs import (
     finance_bill_due_email_job,
     finance_budget_close_job,
+    finance_envelope_credit_for,
     finance_envelope_credit_job,
     finance_file_blank_rows_job,
+    finance_goal_auto_contribute_for,
     finance_goal_auto_contribute_job,
     finance_plan_check_job,
+    finance_recompute_snapshots_for,
     finance_recompute_snapshots_job,
+    finance_sync_connections_for,
     finance_sync_connections_job,
 )
 
@@ -21,6 +25,7 @@ JOBS: tuple[ServiceJob, ...] = (
         "Finance: Recompute Net-Worth Snapshots",
         {"trigger": "cron", "hour": 2},
         timeout=LONG_RUNNING,
+        each=finance_recompute_snapshots_for,
     ),
     # Goals: book toggled-on goals' declared amounts on the 1st. Idempotent
     # per month, so a missed run caught up later books nothing twice.
@@ -29,6 +34,7 @@ JOBS: tuple[ServiceJob, ...] = (
         "finance_goal_auto_contribute",
         "Finance: Auto-Contribute to Goals",
         {"trigger": "cron", "day": 1, "hour": 2, "minute": 45},
+        each=finance_goal_auto_contribute_for,
     ),
     # Budgets: last month, recorded as it ended (#319) - on the 5th, once
     # the charges of its last days have posted (a card's take a few).
@@ -56,6 +62,7 @@ JOBS: tuple[ServiceJob, ...] = (
         "finance_envelope_credit",
         "Finance: Credit Envelopes",
         {"trigger": "cron", "hour": 2, "minute": 50},
+        each=finance_envelope_credit_for,
     ),
     # Keep linked banks fresh between logins; webhooks handle the real-time
     # nudge when a public URL is configured.
@@ -66,6 +73,7 @@ JOBS: tuple[ServiceJob, ...] = (
         {"trigger": "interval", "hours": 6},
         timeout=LONG_RUNNING,
         server_only=True,
+        each=finance_sync_connections_for,
     ),
     # Morning, after the overnight passes: what is due in the next few
     # days, mailed once. Does nothing until FINANCE_BILL_EMAIL_TO is set.

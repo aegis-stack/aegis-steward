@@ -51,7 +51,7 @@ from app.services.ai.models.llm import (
 try:
     from app.components.inference import get_inference_engine
     from app.components.inference.engine import InferenceModel
-except (ModuleNotFoundError, ImportError):
+except ModuleNotFoundError, ImportError:
     # Inference component not generated, or a missing dependency — either way, gracefully degrade
     get_inference_engine = None  # type: ignore[assignment]
     InferenceModel = None  # type: ignore[assignment, misc]
