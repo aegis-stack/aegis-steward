@@ -111,6 +111,8 @@ class TestUpdateAgent:
             await update_agent("assistant", {"system_prompt": "  "}, session=session)
         with pytest.raises(InvalidAgentUpdateError):
             await update_agent("assistant", {"slug": "hijack"}, session=session)
+        with pytest.raises(InvalidAgentUpdateError):
+            await update_agent("assistant", {"call_length": "chatty"}, session=session)
 
     async def test_null_required_fields_are_rejected_cleanly(
         self, session: AsyncSession

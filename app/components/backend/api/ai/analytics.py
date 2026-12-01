@@ -93,6 +93,8 @@ class AgentUpdateRequest(BaseModel):
     system_prompt: str | None = None
     is_active: bool | None = None
     code_mode: bool | None = None
+    answer_length: str | None = None
+    call_length: str | None = None
 
 
 @router.get("/agents")

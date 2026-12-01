@@ -42,6 +42,8 @@ AGENT: dict[str, Any] = {
     "system_prompt": "You are careful with money.",
     "is_active": True,
     "code_mode": False,
+    "answer_length": "normal",
+    "call_length": "brief",
     "extends": "assistant",
     "tools": ["save_memory", "search_transactions"],
     "context_modules": ["user_facts"],
@@ -107,6 +109,9 @@ def test_the_drawer_edits_the_definition(
     assert "careful with money" in text(one(form, "textarea[name=system_prompt]"))
     assert one(form, "input[name=is_active]").get("checked") is not None
     assert one(form, "input[name=code_mode]").get("checked") is None
+    for name, level in (("answer_length", "normal"), ("call_length", "brief")):
+        chosen = one(form, f"select[name={name}] option[selected]")
+        assert chosen.get("value") == level
     grants = text(one(html, "#ai-agent-grants"))
     assert "search_transactions" in grants
     assert "Extends" in grants and "assistant" in grants
@@ -215,6 +220,8 @@ def test_saving_an_agent_sends_only_its_fields(
             "max_tokens": "",
             "system_prompt": "Be brief.",
             "code_mode": "on",
+            "answer_length": "normal",
+            "call_length": "detailed",
         },
     )
     assert response.status_code == 200, response.text
@@ -223,6 +230,8 @@ def test_saving_an_agent_sends_only_its_fields(
     assert changes["deployment_id"] is None and changes["max_tokens"] is None
     assert changes["is_active"] is False  # an unticked box is off
     assert changes["code_mode"] is True
+    assert changes["call_length"] == "detailed"
+    assert changes["answer_length"] == "normal"
     assert triggers(response)["toast"]["tone"] == "ok"
 
 

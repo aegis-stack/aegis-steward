@@ -299,16 +299,23 @@ class TestTraffic:
                 "total_requests": 100,
                 "window_hours": 24,
                 "backend": "memory",
-                "sources": [{"ip": "10.0.0.9", "requests": 90, "share": 0.9}],
+                "sources": [
+                    {
+                        "ip": "10.0.0.9",
+                        "network": "Google LLC (hosting)",
+                        "requests": 90,
+                        "share": 0.9,
+                    }
+                ],
                 "dominant": {"ip": "10.0.0.9", "requests": 90, "share": 0.9},
             }
 
         monkeypatch.setattr(overseer_server, "get_traffic_sources", sources)
         html = _get(signed_in, "traffic")
         assert "10.0.0.9" in text(one(html, '[role="alert"]'))
-        assert (
-            text(one(html, "tbody tr:not([data-detail]) td:nth-child(2)")) == "10.0.0.9"
-        )
+        row = "tbody tr:not([data-detail])"
+        assert text(one(html, f"{row} td:nth-child(2)")) == "10.0.0.9"
+        assert text(one(html, f"{row} td:nth-child(3)")) == "Google LLC (hosting)"
 
 
 class TestLifecycle:

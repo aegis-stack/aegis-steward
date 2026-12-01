@@ -14,6 +14,7 @@ from app.core.chat_transcript import steps_line
 from app.services.ai.domains.chat.agent_loader import AgentConfig, agent_capabilities
 from app.services.ai.domains.chat.code_mode import with_sandbox_rules
 from app.services.ai.domains.chat.prompts import (
+    answer_length,
     build_system_prompt,
     meant,
 )
@@ -181,6 +182,12 @@ class PromptMixin(ContextsMixin):
         if agent_modules_context:
             system_prompt += f"\n\n{agent_modules_context}"
 
+        # A caller's manners (``AgentConfig.led_by``), then the length: last,
+        # so a call or another length reuses the head a typed turn cached.
+        manners = agent_config.manners if agent_config else None
+        length = answer_length(agent_config.answer_length) if agent_config else ""
+        system_prompt = "\n\n".join(filter(None, (system_prompt, manners, length)))
+
         # What the ``context`` tool reports: sizes, never the text.
         record_turn_context(
             blocks=[
@@ -189,6 +196,8 @@ class PromptMixin(ContextsMixin):
                     Block("persona", len(persona or "")),
                     Block("saved memory", len(memory_context or "")),
                     Block("briefings", len(agent_modules_context or "")),
+                    Block("manners", len(manners or "")),
+                    Block("answer length", len(length)),
                 )
                 if b.chars
             ]

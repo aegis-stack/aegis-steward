@@ -314,6 +314,8 @@ class Settings(
         "172.16.0.0/12",
         "192.168.0.0/16",
     ]  # Senders believed (Traefik's ranges); never "*", which believes the caller
+    MAXMIND_ACCOUNT_ID: str = ""  # security/network_owner.py
+    MAXMIND_LICENSE_KEY: str = ""
 
     # Traffic monitor: per-source request-volume visibility ("who's hammering
     # you") rendered in Overseer. Counts requests per client IP, bucketed

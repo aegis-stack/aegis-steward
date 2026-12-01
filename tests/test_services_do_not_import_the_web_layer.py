@@ -39,12 +39,15 @@ FORBIDDEN = (
 # The template's own crossings, taken whole with the update to aegis-stack
 # 8486ce794 and kept identical to it so the next update merges: the AI
 # health check reads the /ai routes' one ``AIService`` (its home in the
-# template), and the dry path walks the configured app's routes. Exact
-# pairs, so nothing else rides on them.
+# template), the dry path walks the configured app's routes, and the
+# system jobs refresh the network owner file the backend's security reads
+# (aegis-stack #2215). Exact pairs, so nothing else rides on them.
 TEMPLATE_CROSSINGS = frozenset(
     {
         "app/services/ai/health.py -> app.components.backend.api.ai.service",
         "app/services/system/dry_path.py -> app.components.backend.main",
+        "app/services/system/scheduled_jobs.py"
+        " -> app.components.backend.security.network_owner",
     }
 )
 
