@@ -130,6 +130,7 @@ PARTS: dict[str, Part] = {
                 choices=("embed_server",),
                 answer="ai_rag_embed_server",
             ),
+            Option(name="embed_in_process", mode="flag", choices=("embed_in_process",)),
         ),
     ),
     "auth": Part(
@@ -301,16 +302,16 @@ PARTS: dict[str, Part] = {
         category=Category.AI,
         cli="inference",
         marker="app/components/inference/ollama.py",
-        containers=("ollama", "llamacpp", "kokoro-fastapi", "speaches"),
+        containers=("ollama", "llamacpp", "kokoro-fastapi", "speaches", "embeddings"),
         tier=2,
         page="inference",
         order=110,
-        description="Local AI models via Ollama or llama.cpp, speech via Kokoro, hearing via speaches",
+        description="Local AI models via Ollama or llama.cpp, speech via Kokoro, hearing via speaches, embeddings via llama.cpp",
         options=(
             Option(
                 name="engine",
                 mode="single",
-                choices=("ollama", "llamacpp"),
+                choices=("ollama", "llamacpp", "no_chat"),
                 default="ollama",
                 answer="inference_engine",
             ),
@@ -353,6 +354,20 @@ PARTS: dict[str, Part] = {
                     (
                         "speaches",
                         "Speech to text for ai[voice] (Parakeet), in its own container.",
+                    ),
+                ),
+            ),
+            Option(
+                name="embeddings",
+                mode="single",
+                choices=("none", "embeddings"),
+                default="none",
+                answer="inference_embeddings",
+                about=(
+                    ("none", "No embeddings server. The default."),
+                    (
+                        "embeddings",
+                        "RAG's embedding model in its own container (llama.cpp): no torch in the app.",
                     ),
                 ),
             ),

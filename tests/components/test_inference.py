@@ -10,7 +10,7 @@ from app.components.inference.activity import (
     ActivityTracker,
     get_inference_activity,
 )
-from app.components.inference.engine import InferenceServerStatus
+from app.components.inference.engine import InferenceServerStatus, NoEngine
 from app.components.inference.ollama import OllamaEngine
 from app.core import hearing_server, series, speech_server
 from app.core.config import settings
@@ -29,6 +29,7 @@ from tests._fake_ollama import (
     FakeClient,
     down,
     hearing,
+    no_chat,
     serve,
     serving,
 )
@@ -370,6 +371,8 @@ def test_the_inference_page_charts_come_with_the_component() -> None:
     inference carries none of them."""
     from app.services.system import ui_runtime
 
+    if not ui_runtime.host_of("inference"):
+        pytest.skip("no chat model server in this stack")
     assert ui_runtime.host_of("inference") is sampler.HOST
     assert [c.key for c in sampler.HOST.charts] == ["model-memory", "tokens", "latency"]
     assert ui_runtime.host_of("redis") is None
@@ -429,3 +432,180 @@ class TestHearingServer:
         status = await check_inference_health()
 
         assert hearing_server.SLUG not in status.sub_components
+
+
+class TestNoChatServer:
+    """``inference[no_chat]``: the check is its other servers'."""
+
+    @pytest.fixture(autouse=True)
+    def none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        no_chat(monkeypatch)
+        monkeypatch.setattr(settings, "SPEECH_BASE_URL", None)
+        monkeypatch.setattr(settings, "HEARING_BASE_URL", None)
+
+    async def test_alone_it_is_healthy_and_says_so(self) -> None:
+        status = await check_inference_health()
+
+        assert status.status == ComponentStatusType.HEALTHY
+        assert status.message == NoEngine.LABEL
+        assert status.sub_components == {}
+
+    async def test_it_reads_as_its_other_servers_together(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def read(url: str) -> SpeechServerReading:
+            return SPEECH_DOWN
+
+        monkeypatch.setattr(settings, "SPEECH_BASE_URL", SPEECH_URL)
+        monkeypatch.setattr(speech_server, "read", read)
+
+        status = await check_inference_health()
+
+        assert status.status == ComponentStatusType.UNHEALTHY
+        assert list(status.sub_components) == [speech_server.SLUG]
+        assert status.message == status.sub_components[speech_server.SLUG].message
+
+    async def test_the_modal_status_is_not_an_unreachable_server(self) -> None:
+        status = await sampler.current_status(fresh=True)
+
+        assert status.status == ComponentStatusType.HEALTHY
+
+    @pytest.mark.parametrize(
+        ("reading", "expected"),
+        [
+            ({}, ComponentStatusType.HEALTHY),
+            (dict(models=[]), ComponentStatusType.WARNING),
+            (dict(available=False, models=[]), ComponentStatusType.UNHEALTHY),
+        ],
+    )
+    async def test_the_embeddings_server_is_in_the_check(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        reading: dict[str, Any],
+        expected: ComponentStatusType,
+    ) -> None:
+        """RAG embeds through it: down, the component is not healthy."""
+        from app.core import embeddings_server
+        from tests._fake_ollama import EMBEDDINGS_READY, embedding
+
+        embedding(monkeypatch, EMBEDDINGS_READY.model_copy(update=reading))
+
+        status = await check_inference_health()
+
+        assert status.sub_components[embeddings_server.SLUG].status == expected
+        assert status.status == expected
+
+    async def test_the_dashboard_card_and_modal_show_its_other_servers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No model, VRAM or models table of a server that is not there,
+        and nothing to poll."""
+        from types import SimpleNamespace
+
+        from app.components.frontend.dashboard.cards.inference_card import (
+            InferenceCard,
+        )
+        from app.components.frontend.dashboard.modals.inference_modal import (
+            InferenceDetailDialog,
+            OverviewSection,
+        )
+        from app.components.inference.overview import text_unset
+        from tests._fake_ollama import speaking
+        from tests.components.frontend._tree import tab_names, texts, walk
+
+        speaking(monkeypatch)
+        status = await check_inference_health()
+
+        card = texts(InferenceCard(status).build())
+        assert {"Speech", "Healthy", "Hearing", "Not added"} <= set(card)
+        assert NoEngine.LABEL in card
+        assert not {"Active Model", "VRAM", "Models"} & set(card)
+
+        polls: list[Any] = []
+        page = SimpleNamespace(update=lambda: None, run_task=polls.append, data={})
+        dialog = InferenceDetailDialog(status, page)  # type: ignore[arg-type]
+        dialog.show()
+
+        assert not {"Models", "Activity"} & set(tab_names(dialog))
+        assert {text_unset(), "Speech", "Healthy", "Not added"} <= set(texts(dialog))
+        assert not [n for n in walk(dialog) if isinstance(n, OverviewSection)]
+        assert polls == []
+
+
+@pytest.mark.parametrize(("action", "keep"), [("load", "45m"), ("unload", 0)])
+async def test_a_load_keeps_the_model_as_long_as_a_chat_turn_does(
+    monkeypatch: pytest.MonkeyPatch, action: str, keep: str | int
+) -> None:
+    """One setting (``OLLAMA_KEEP_ALIVE``) for the Overseer's load and every
+    chat turn: a turn asking less would cut the load short."""
+    monkeypatch.setattr(settings, "OLLAMA_KEEP_ALIVE", "45m")
+    sent: list[dict[str, Any]] = []
+
+    async def post(_self: Any, _path: str, body: dict[str, Any], _t: float) -> None:
+        sent.append(body)
+
+    monkeypatch.setattr(OllamaEngine, "_post", post)
+    await OllamaEngine()._move(action, "qwen")
+
+    assert sent[0]["keep_alive"] == keep
+
+
+def _showing(
+    models: dict[str, tuple[int, int]], created: list[dict[str, Any]]
+) -> httpx.MockTransport:
+    """An Ollama answering ``/api/show`` with each model's (``num_ctx``,
+    trained) and taking ``/api/create``."""
+    import json
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if request.url.path == "/api/create":
+            created.append(body)
+            return httpx.Response(200, json={"status": "success"})
+        own, most = models[body["model"]]
+        return httpx.Response(
+            200,
+            json={
+                "parameters": f"temperature 1\nnum_ctx {own}" if own else "top_k 20",
+                "model_info": {"qwen4_moe.context_length": most},
+            },
+        )
+
+    return httpx.MockTransport(answer)
+
+
+class TestFitContext:
+    """Qwen 4 (1M) loaded at Ollama's 32k default and lost the start of a
+    36k prompt (2026-12-04)."""
+
+    async def test_each_model_gets_the_setting_up_to_what_it_holds(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "OLLAMA_CONTEXT", 131072)
+        created: list[dict[str, Any]] = []
+        engine = OllamaEngine(
+            "http://ollama:11434",
+            transport=_showing(
+                {"qwen4": (0, 1048576), "small": (0, 8192), "wide": (262144, 1048576)},
+                created,
+            ),
+        )
+
+        windows = await engine.fit_context(["qwen4", "small", "wide"])
+
+        assert windows == {"qwen4": 131072, "small": 8192, "wide": 262144}
+        # A larger window a model already has is kept, not cut to the setting.
+        assert [(c["model"], c["parameters"]) for c in created] == [
+            ("qwen4", {"num_ctx": 131072}),
+            ("small", {"num_ctx": 8192}),
+        ]
+
+    async def test_unset_leaves_ollama_its_own(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "OLLAMA_CONTEXT", 0)
+        created: list[dict[str, Any]] = []
+        engine = OllamaEngine("http://ollama:11434", transport=_showing({}, created))
+
+        assert await engine.fit_context(["qwen4"]) == {}
+        assert created == []

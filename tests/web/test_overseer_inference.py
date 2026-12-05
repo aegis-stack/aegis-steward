@@ -29,6 +29,7 @@ from tests._fake_ollama import (
     SPEECH_READY,
     SPEECH_URL,
     FakeClient,
+    no_chat,
     serve,
     speaking,
 )
@@ -36,7 +37,7 @@ from tests.web.dom import chart_json, one, select, stat, table_text, text
 from tests.web.overseer import sent_events, sign_in, status_with
 
 PAGE = "/overseer/components/inference"
-TEXT = f"{PAGE}/ollama"
+TEXT = f"{PAGE}/ollama"  # the fixture serves Ollama's pages
 SPEECH = f"{PAGE}/{speech_server.SLUG}"
 OLLAMA = ComponentStatus(
     name="inference",
@@ -296,6 +297,16 @@ def test_without_a_speech_server_it_says_how_to_add_one(
     signed_in: TestClient,
 ) -> None:
     assert "SPEECH_BASE_URL" in text(one(_get(signed_in, SPEECH), "[data-empty]"))
+
+
+def test_without_a_chat_server_the_text_page_says_how_to_add_one(
+    signed_in: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    no_chat(monkeypatch)
+
+    for tab in (None, "models"):
+        said = text(one(_get(signed_in, TEXT, tab), "[data-empty]"))
+        assert "aegis add inference[ollama]" in said
 
 
 def test_the_engines_overview_says_what_it_holds_and_the_memory(

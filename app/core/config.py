@@ -13,7 +13,7 @@ from pydantic import Field, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from app.core.configurable import Configurable, timezones
-from app.core.constants import DEV_ENVS, AppEnv, ComponentName, QueueName
+from app.core.constants import DEV_ENVS, HOST_LOOPBACK, AppEnv, ComponentName, QueueName
 from app.core.formatting import format_slug
 from app.core.overseer_settings import OverseerSettings
 from app.core.queue_workers import DEFAULT_QUEUES, QueueWorker
@@ -121,7 +121,7 @@ class Settings(
         if not self.API_BASE_URL:
             # In a container, the webserver by name on its own port (not the host's).
             docker = f"webserver:{self.PORT}" if self.is_docker else None
-            local = f"localhost:{self.WEBSERVER_HOST_PORT or self.PORT}"
+            local = f"{HOST_LOOPBACK}:{self.WEBSERVER_HOST_PORT or self.PORT}"
             self.API_BASE_URL = f"http://{docker or local}"
         return self
 
@@ -617,7 +617,7 @@ class Settings(
         """Rewrite a Docker-network URL for access from the host.
 
         Swaps a Docker service hostname (e.g. ``postgres``) for
-        ``localhost`` and, when ``make serve`` chose a non-default host
+        ``HOST_LOOPBACK`` and, when ``make serve`` chose a non-default host
         publish port (a ``*_HOST_PORT`` loaded from ``.env.ports``), swaps
         the container port for it. ``make serve`` shifts only the host
         publish port when the default is taken by another stack, so a
@@ -631,12 +631,12 @@ class Settings(
         parsed = urlparse(url)
         if parsed.hostname not in docker_hostnames:
             return url
-        netloc = "localhost"
+        netloc = HOST_LOOPBACK
         if parsed.username:
             if parsed.password:
-                netloc = f"{parsed.username}:{parsed.password}@localhost"
+                netloc = f"{parsed.username}:{parsed.password}@{HOST_LOOPBACK}"
             else:
-                netloc = f"{parsed.username}@localhost"
+                netloc = f"{parsed.username}@{HOST_LOOPBACK}"
         port = host_port or parsed.port
         if port:
             netloc = f"{netloc}:{port}"

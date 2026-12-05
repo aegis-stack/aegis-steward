@@ -85,10 +85,10 @@ def where(url: str, available: bool) -> list[tuple[str, str]]:
     return [("URL", url), ("Status", engines.STATES[available])]
 
 
-def _overview(server: InferenceServerStatus, base_url: str) -> dict[str, Any]:
+async def _overview(server: InferenceServerStatus, base_url: str) -> dict[str, Any]:
     """What it holds and the memory it takes (``inference.overview``'s row,
     as the engines overview shows it), and where the app reaches it."""
-    row = engines.text_row(server, base_url)
+    row = await engines.contained(engines.text_row(server, base_url))
     return {
         "figures": [
             {"label": "Memory", "value": engines.memory_said(row)},
@@ -206,10 +206,13 @@ def _activity_rows() -> list[dict[str, Any]]:
 
 
 async def context(tab: str, req: SectionRequest) -> dict[str, Any]:
-    """What the named tab's template needs."""
+    """What the named tab's template needs; with no chat model server,
+    how to add one (``_engine.html``'s ``unset``)."""
+    if not inference_engine_class().SERVES:
+        return {"unset": engines.text_unset()}
     if tab == "activity":
         return {"events": _activity_rows()}
     if tab == "models":
         return await models_view()
     server, base_url = await series.reading(sampler.SAMPLER)
-    return _reach(server, base_url) | _overview(server, base_url)
+    return _reach(server, base_url) | await _overview(server, base_url)

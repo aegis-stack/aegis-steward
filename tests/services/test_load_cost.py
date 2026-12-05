@@ -58,9 +58,11 @@ async def test_each_part_is_measured_alone_on_top_of_the_core(
 
 
 async def test_until_it_is_measured_it_says_so_and_measures_once(
-    loads: list[str],
+    loads: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first look starts it; looks while it runs wait on the same one."""
+    """With no worker, the first look starts it in this process; looks
+    while it runs wait on the same one."""
+    monkeypatch.setattr(load_cost, "QUEUED", False)
     assert await load_cost.costs() is None
     assert await load_cost.costs() is None
     assert load_cost._task is not None
@@ -69,12 +71,60 @@ async def test_until_it_is_measured_it_says_so_and_measures_once(
     assert (await load_cost.costs()).parts["service_ai"] == 20_000_000
 
 
-async def test_one_process_of_many_measures(loads: list[str]) -> None:
+async def test_with_a_worker_the_worker_measures_once(
+    loads: list[str], queued: list[tuple[object, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each load briefly costs what it measures, which a webserver at its
+    memory limit has no room for: the first look hands it to the worker,
+    and looks until it is done do not hand it again."""
+    from app.core.constants import QueueName
+
+    monkeypatch.setattr(load_cost, "QUEUED", True)
+    for _ in range(2):
+        assert await load_cost.costs() is None
+        assert load_cost._task is not None
+        await load_cost._task
+    assert queued == [("measure_load_cost_task", QueueName.SYSTEM)]
+    assert loads == []
+
+
+async def test_one_process_of_many_measures(
+    loads: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The claim: another process, or this one again after a failed run,
     leaves it to the holder."""
+    monkeypatch.setattr(load_cost, "QUEUED", False)
+    await load_cost._hand_off()
+    await load_cost._hand_off()
+    assert loads.count("app.services.ai") == 1
+
+
+async def test_a_build_already_measured_is_not_measured_again(
+    loads: list[str],
+) -> None:
+    """A pass queued behind another (the worker down a while, an hourly
+    claim each time) finds the build measured and leaves it."""
     await load_cost.measure()
     await load_cost.measure()
     assert loads.count("app.services.ai") == 1
+
+
+async def test_measuring_on_its_own_closes_what_it_opened(
+    loads: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run as the worker runs it (``-m``), it closes the cache's pool while
+    its loop still runs, rather than logging "Event loop is closed"."""
+    from app.core import boot
+
+    closed: list[bool] = []
+
+    async def release() -> None:
+        closed.append(True)
+
+    monkeypatch.setattr(boot, "release", release)
+    await load_cost.measure_and_release()
+    assert closed == [True]
+    assert loads
 
 
 async def test_a_change_to_how_it_measures_measures_again(

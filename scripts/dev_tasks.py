@@ -195,6 +195,7 @@ def serve(*, detach: bool = False) -> None:
         ollama=False,
         llamacpp=False,
         speech=False,
+        embeddings=False,
         browser=False,
         storage=False,
         hearing=True,

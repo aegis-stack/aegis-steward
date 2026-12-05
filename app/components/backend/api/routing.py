@@ -11,6 +11,7 @@ from app.components.backend.api import (
     ontology,
     pastebox,
     scheduler,
+    stack_menu,
     task_history,
     traffic,
     worker,
@@ -36,6 +37,7 @@ def include_routers(app: FastAPI) -> None:
     app.include_router(metrics.router, prefix="/api/v1")
     app.include_router(ontology.router, prefix="/api/v1")
     app.include_router(pastebox.router, prefix="/api/v1")
+    app.include_router(stack_menu.router, prefix="/api/v1")
     app.include_router(traffic.router, prefix="/api/v1")
     app.include_router(load_test_api.router, prefix="/api/v1")
     app.include_router(worker.router, prefix="/api/v1")

@@ -153,6 +153,8 @@ class BaseInferenceEngine(ABC):
     ADD_MODEL: ClassVar[str]  # how a model gets onto it, for an empty model list
     # Whether it reports the memory each model it holds takes.
     REPORTS_MEMORY: ClassVar[bool] = True
+    # Whether there is a server at all (``NoEngine`` is none).
+    SERVES: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -165,6 +167,11 @@ class BaseInferenceEngine(ABC):
         concludes the engine is not installed."""
         self.base_url = str(base_url or self.configured_url()).rstrip("/")
         self._transport = transport  # tests answer through a MockTransport
+
+    @classmethod
+    def add_command(cls) -> str:
+        """What adds it to a stack, or switches a stack to it."""
+        return f"aegis add inference[{cls.NAME}]"
 
     @classmethod
     def titled(cls, version: str | None) -> str:
@@ -193,6 +200,12 @@ class BaseInferenceEngine(ABC):
         response.raise_for_status()
         return response.json()
 
+    async def _ask(self, client: httpx.AsyncClient, path: str, body: Any) -> Any:
+        """``path``'s JSON for a POST of ``body``, or the HTTP error."""
+        response = await client.post(f"{self.base_url}{path}", json=body)
+        response.raise_for_status()
+        return response.json()
+
     async def _post(self, path: str, body: dict[str, Any], timeout: float) -> None:
         """POST ``body`` to ``path``, raising the HTTP error."""
         async with self._client(timeout) as client:
@@ -206,6 +219,12 @@ class BaseInferenceEngine(ABC):
     @abstractmethod
     async def fetch_models(self) -> list[InferenceModel]:
         """The models it has; raises the HTTP error when it is down."""
+
+    async def fit_context(self, models: list[str]) -> dict[str, int]:
+        """Give each of ``models`` the window chat runs it at, where the
+        engine keeps one per model; that window by name. None here:
+        llama-server's is its start flag (``LLAMACPP_CONTEXT``)."""
+        return {}
 
     @abstractmethod
     async def _move(self, action: str, model_name: str) -> None:
@@ -251,3 +270,30 @@ class BaseInferenceEngine(ABC):
         else:
             activity.record_unloaded(model_name)
         return True
+
+
+class NoEngine(BaseInferenceEngine):
+    """No chat model server (``inference[no_chat]``): the component runs
+    only its other servers. Every caller still gets an engine: it holds
+    nothing and reaches no server, and what shows the engine says how to
+    add one (``overview.text_unset``) in its place."""
+
+    NAME = "no_chat"
+    LABEL = "No chat server"
+    DEFAULT_URL = ""
+    # There is nothing to start or pull a model onto: both say how to add one.
+    START = ADD_MODEL = "aegis add inference[ollama]"
+    SERVES = False
+    HOW_TO_ADD = "Add it to the stack as the app's chat model server"
+
+    async def get_server_status(self) -> InferenceServerStatus:
+        return InferenceServerStatus(available=False)
+
+    async def fetch_models(self) -> list[InferenceModel]:
+        return []
+
+    async def _move(self, action: str, model_name: str) -> None:
+        raise ValueError(self.LABEL)
+
+    async def _holds(self, client: httpx.AsyncClient, model: str) -> bool:
+        raise ValueError(self.LABEL)

@@ -129,6 +129,8 @@ EXPECTED_EFFECTS = {
     # Overseer's kept requests, named apart from matters' requests.
     "server_requests": "read",
     "ontology": "read",
+    # Making a new stack: the generator's menu and its check of a selection.
+    "stack_menu": "read",
     # What each part holds, as figures: counts and sums, never rows.
     "aggregate": "read",
     # What the app holds: its database (with that component) and buckets.

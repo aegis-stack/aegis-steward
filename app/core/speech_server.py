@@ -14,6 +14,7 @@ is named so the reader knows what to turn on.
 import asyncio
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, Field
@@ -29,7 +30,17 @@ SLUG = "kokoro_fastapi"
 # network: the host, or its own compose service
 # (``inference[docker,kokoro_fastapi]``, ``inference[speaches]``, and
 # steward's own Parakeet ``hearing``).
-DOCKER_HOSTS = {"host.docker.internal", "kokoro-fastapi", "speaches", "hearing"}
+DOCKER_HOSTS = {
+    "host.docker.internal",
+    "kokoro-fastapi",
+    "speaches",
+    "hearing",
+    "embeddings",
+}
+# The host port compose publishes a service on by default, where that is
+# not its container's (which is another server's on the host): where a
+# shell asks before ``make serve`` has resolved the ports.
+PUBLISHED = {"speaches": 8010, "embeddings": 8081}
 # Sent as a server of yours' key: without one the OpenAI client sends
 # OPENAI_API_KEY, the app's own, to a server that is not OpenAI.
 NO_KEY = "speech-server"
@@ -118,21 +129,28 @@ class SpeechServerError(Exception):
 
 
 def reach(settings: Any, setting: str = "SPEECH_BASE_URL") -> str | None:
-    """A server's address (``setting``: SPEECH_BASE_URL, HEARING_BASE_URL)
+    """A server's address (``setting``: SPEECH_BASE_URL, HEARING_BASE_URL,
+    EMBEDDINGS_BASE_URL)
     as this process reaches it: a shell on the host swaps a Docker name for
-    localhost, on the port ``make serve`` published it on (its
-    ``*_HOST_PORT``). Only inference and ai[voice] carry the settings;
+    ``HOST_LOOPBACK``, on the port ``make serve`` published it on (its
+    ``*_HOST_PORT``, else compose's default: ``PUBLISHED``). Only inference and ai[voice] carry the settings;
     elsewhere there is no server."""
     url = getattr(settings, setting, None)
     if not url or settings.is_docker:
         return url
     port = getattr(settings, setting.replace("_BASE_URL", "_HOST_PORT"), None)
+    port = port or PUBLISHED.get(urlsplit(url).hostname or "")
     return settings.localhost_url(url, DOCKER_HOSTS, port)
 
 
 def root(url: str) -> str:
     """The server itself, where its own routes are: ``url`` less ``/v1``."""
     return url.rstrip("/").removesuffix("/v1")
+
+
+def model_ids(listed: Any) -> list[str]:
+    """The models an OpenAI-style ``/models`` answer lists, by id."""
+    return sorted(m["id"] for m in listed["data"])
 
 
 async def _get(client: httpx.AsyncClient, url: str, path: str) -> Any:
@@ -269,7 +287,7 @@ async def read(url: str) -> SpeechServerReading:
         return SpeechServerReading(
             base_url=url,
             available=True,
-            models=sorted(m["id"] for m in models["data"]),
+            models=model_ids(models),
             voices=_names(listing),
             closed=[
                 flag for p, flag in REPORTS.items() if found[p] is _CLOSED and flag

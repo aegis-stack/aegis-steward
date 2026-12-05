@@ -287,3 +287,21 @@ async def test_a_slot_says_how_much_it_holds_without_loading_its_model() -> None
     assert await engine.slot_tokens("empty") == 0
     assert await engine.slot_tokens("gone") == 0
     assert {r.url.params["autoload"] for r in asked} == {"false"}
+
+
+async def test_with_no_chat_server_no_one_is_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``inference[no_chat]``: the component's other servers only. Every
+    caller still gets an engine; it holds nothing and reaches no server."""
+    from app.components.inference.engine import NoEngine
+
+    _fake_ollama.no_chat(monkeypatch)
+    engine = get_inference_engine()
+
+    assert isinstance(engine, NoEngine) and not engine.SERVES
+    assert NoEngine.NAME not in ENGINES
+    assert not (await engine.get_server_status()).available
+    assert await engine.fetch_models() == []
+    assert not await engine.move("load", "m")
+    assert await engine.waiting_reason("m") is None

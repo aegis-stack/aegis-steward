@@ -6,7 +6,8 @@ that notices models loading and leaving (``get_inference_activity``): Ollama
 has no event API, so each reading's running set is diffed with the last.
 
 The speech server is read the same way (``SPEECH``) for its own page, and
-the hearing server (``HEARING``) for its.
+the hearing server (``HEARING``) for its; the embeddings server
+(``EMBEDDINGS``) for the overview's row.
 """
 
 import httpx
@@ -14,7 +15,7 @@ import httpx
 from app.components.inference import get_inference_engine
 from app.components.inference.activity import get_inference_activity
 from app.components.inference.engine import InferenceServerStatus
-from app.core import hearing_server, series, speech_server
+from app.core import embeddings_server, hearing_server, series, speech_server
 from app.core.log import logger
 from app.core.series import Sample, Sampler
 from app.services.system.models import ComponentStatus
@@ -173,17 +174,32 @@ HEARING_CHARTS = (
 )
 
 
+async def read_embeddings() -> Sample:
+    """The embeddings server now (``app.core.embeddings_server``): the
+    reading whole, for the overview's row; nothing where none is set."""
+    from app.core.config import settings
+
+    url = embeddings_server.reach(settings)
+    if url is None:
+        return Sample({}, None)
+    return Sample({}, await embeddings_server.read(url))
+
+
+EMBEDDINGS = Sampler(embeddings_server.SLUG, read_embeddings)
+
+
 async def current_status(*, fresh: bool = False) -> ComponentStatus:
     """The server as a health status: the sampler's reading, which the Flet
     modal shows while open instead of polling Ollama itself; ``fresh`` (right
     after the modal's own load or unload) reads it now."""
     from app.services.system.health_inference import engine_status
 
+    engine = get_inference_engine()
+    # Nothing is sampled where there is no server: read now, asking no one.
+    now = fresh or not engine.SERVES
     try:
-        server, url = (await read()).latest if fresh else await series.reading(SAMPLER)
+        server, url = (await read()).latest if now else await series.reading(SAMPLER)
     except httpx.HTTPError as exc:  # /api/ps failed after /api/tags answered
         logger.warning("ollama.status_read_failed", error=str(exc))
-        return engine_status(
-            InferenceServerStatus(available=False), get_inference_engine().base_url
-        )
+        return engine_status(InferenceServerStatus(available=False), engine.base_url)
     return engine_status(server, url)

@@ -71,6 +71,7 @@ if TYPE_CHECKING:
         sentiment_mix,
         sentiment_stats,
     )
+    from app.services.ai.domains.chat.stack_card import StackCard
     from app.services.ai.domains.chat.summary import fold_conversation, write_summary
     from app.services.ai.domains.chat.tools import resolve_tools
     from app.services.ai.domains.chat.user_memory import (
@@ -93,6 +94,7 @@ if TYPE_CHECKING:
     )
     from app.services.ai.domains.llm.etl.queries import (
         catalog_is_populated,
+        former_engine_models,
         local_models_present,
     )
     from app.services.ai.domains.llm.llm_service import (

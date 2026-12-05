@@ -29,6 +29,7 @@ from app.services.system import (
     pattern_findings,
     patterns,
     plugin_directory,
+    stack_menu,  # noqa: F401 - registers ``stack_menu``
     ui_errors,
     ui_logs,
 )
