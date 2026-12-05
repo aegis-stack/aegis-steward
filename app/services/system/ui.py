@@ -70,8 +70,10 @@ def registry_entry(key: str) -> tuple[str, str]:
 def get_component_title(component_name: str) -> str:
     """The one name for a component or service, on every surface.
 
-    Components are keyed by name, services as ``service_<name>``. Anything
-    unlisted (a plugin) is title-cased from its key.
+    Components are keyed by name, services as ``service_<name>``. Every
+    part the framework has is here, whether or not this stack has it (a
+    stack card names what another stack would build). Anything unlisted
+    (a plugin) is title-cased from its key.
     """
     mapping = {
         ComponentName.BACKEND: "Server",
@@ -83,11 +85,21 @@ def get_component_title(component_name: str) -> str:
         # Not a component: the worker's queue, on Overseer's map.
         QUEUE: "Queue",
         ComponentName.SCHEDULER: "Scheduler",
+        ComponentName.OBSERVABILITY: "Observability",
+        ComponentName.STORAGE: "Storage",
+        ComponentName.BROWSER: "Browser",
+        ComponentName.RUNNER: "Runner",
+        ComponentName.MCP: "MCP",
         ComponentName.INFERENCE: "Inference",
         "service_ai": "AI",
         "service_auth": "Authentication",
+        "service_blog": "Blog",
         "service_comms": "Communications",
         "service_documents": "Documents",
+        "service_research": "Research",
+        "service_meetings": "Meetings",
+        "service_insights": "Insights",
+        "service_payment": "Payment",
         "service_rag": "RAG",
         # The job history the scheduler keeps, not the scheduler itself.
         "service_scheduler": "Scheduler history",

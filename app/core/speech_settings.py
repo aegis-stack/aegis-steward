@@ -35,6 +35,14 @@ class InferenceEngineSettings(BaseSettings):
     # The most a reply may think before it answers, in tokens (a chat turn
     # is several replies); -1 leaves it to the model, as llama-server's own.
     LLAMACPP_THINKING_TOKENS: int = 512
+    # How long Ollama keeps a model loaded after a request: every chat turn
+    # and the Overseer's load send it. Unsent, Ollama's own default (5m)
+    # dropped the model between turns and the next re-read the whole prompt.
+    OLLAMA_KEEP_ALIVE: str = "30m"
+    # The window each Ollama model is given (``num_ctx`` on the model, set
+    # by the local sync), up to what it was trained for; 0 leaves Ollama's
+    # own (by memory: 32k on a 48 GiB Mac, whatever the model holds).
+    OLLAMA_CONTEXT: int = 0
     LLAMACPP_BASE_URL: str = "http://host.docker.internal:8080"  # on the host
     # The host port ``make serve`` published its container on (``.env.ports``).
     LLAMACPP_HOST_PORT: int | None = None
@@ -68,3 +76,12 @@ class SpeechServerSettings(InferenceEngineSettings):
     HEARING_BASE_URL: str | None = "http://hearing:5092/v1"
     # The host port ``make serve`` published it on (``.env.ports``).
     HEARING_HOST_PORT: int | None = None
+    # The embeddings server the component runs (``inference[embeddings]``):
+    # llama.cpp holding one embedding model, which RAG embeds through
+    # unless RAG_EMBEDDING_URL names another. None for none.
+    EMBEDDINGS_BASE_URL: str | None = None
+    # The host port ``make serve`` published it on (``.env.ports``).
+    EMBEDDINGS_HOST_PORT: int | None = None
+    # The model its compose service downloads and serves (a Hugging Face
+    # GGUF repo[:quant]), listed as RAG_EMBEDDING_MODEL.
+    EMBEDDINGS_MODEL: str = "nomic-ai/nomic-embed-text-v1.5-GGUF:Q8_0"

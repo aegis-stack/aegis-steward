@@ -428,6 +428,20 @@
   .code-block .highlight .library-frame,
   .code-block .highlight .library-frame * { @apply text-aegis-muted; }
 
+  /* Overseer's buttons (the Flet dashboard's ``PulseButton``, in CSS): the
+     accent as a border and a faint fill that deepens on hover, the text
+     the page's own. DaisyUI's outline, which an app's pages keep, fills
+     solid on hover instead; these outrank its hover, so border and text
+     hold. */
+  .overseer .btn-outline.btn-primary:not(:disabled) {
+    @apply border-primary bg-primary/10 text-aegis-text hover:bg-primary/20;
+  }
+  .overseer .btn-outline.btn-warning:not(:disabled) {
+    @apply border-warning bg-warning/10 text-aegis-text hover:bg-warning/20;
+  }
+  .overseer .btn-outline.btn-error:not(:disabled) {
+    @apply border-error bg-error/10 text-aegis-text hover:bg-error/20;
+  }
   /* A search's matches (``filter_input``, app.js ``data-filter``), painted
      with the CSS Highlight API: in the accent, on a wash of it. */
   ::highlight(found) {

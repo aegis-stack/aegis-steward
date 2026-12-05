@@ -138,7 +138,7 @@ Steward deploys from GitHub Actions: open **Actions, Deploy, Run workflow**. Set
 - **Redis**: Redis for caching, sessions, pub/sub (redis:6379 in the compose network; REDIS_URL from the host)
 - **Ingress**: Traefik v3 reverse proxy with TLS (Traefik in front of the app; routes from docker-compose labels)
 - **Web Frontend**: Server-rendered pages at `/`: Jinja2 + htmx + Alpine, Tailwind/DaisyUI styling (Server-rendered pages at /)
-- **Inference**: Local AI models via Ollama or llama.cpp, speech via Kokoro, hearing via speaches (Ollama (OLLAMA_BASE_URL, :11434) or llama.cpp's llama-server (LLAMACPP_BASE_URL, :8080), on the host or as a compose service; get_inference_engine())
+- **Inference**: Local AI models via Ollama or llama.cpp, speech via Kokoro, hearing via speaches, embeddings via llama.cpp (Ollama (OLLAMA_BASE_URL, :11434) or llama.cpp's llama-server (LLAMACPP_BASE_URL, :8080), on the host or as a compose service; get_inference_engine())
 - **Secrets**: Encrypted credential store: keys set while the app runs, checked with the provider on paste, never shown again (app.core.secrets: await secrets.get(name); Overseer > Secrets; ENCRYPTION_KEY in .env)
 - **Deploy**: Deployment target (Docker Compose), read by the Overseer (`aegis deploy`; the socket-proxy service answers the Overseer's read-only Docker queries)
 

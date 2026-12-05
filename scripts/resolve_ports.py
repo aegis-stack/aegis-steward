@@ -26,6 +26,7 @@ _PERSISTED_KEYS = {
     "LLAMACPP_HOST_PORT",
     "SPEECH_HOST_PORT",
     "HEARING_HOST_PORT",
+    "EMBEDDINGS_HOST_PORT",
     "BROWSER_HOST_PORT",
     "INGRESS_DASHBOARD_PORT",
 }
@@ -54,11 +55,25 @@ def _attempt(port: int) -> int:
         sock.close()
 
 
+def _answers_on_ipv6(port: int) -> bool:
+    """Compose publishes on 127.0.0.1, where the app's own host-side URLs
+    go (``HOST_LOOPBACK``), but a browser or other tool asking for
+    ``localhost`` tries ``::1`` first where there is one: a port another
+    process answers on there is taken, or that process answers it.
+    Only an answer counts: a machine with no IPv6 loopback (any error) has
+    nothing listening on it, and reading that as taken would leave no port."""
+    try:
+        socket.create_connection(("::1", port), timeout=1.0).close()
+    except OSError:
+        return False
+    return True
+
+
 def _is_free(port: int) -> bool:
     for _ in range(3):
         verdict = _attempt(port)
         if verdict >= 0:
-            return verdict == 0
+            return verdict == 0 and not _answers_on_ipv6(port)
     return False  # persistent EINVAL: treat as unavailable, don't hand it out
 
 
@@ -145,6 +160,7 @@ def resolve_ports(
     storage: bool,
     speech: bool = False,
     hearing: bool = False,
+    embeddings: bool = False,
     llamacpp: bool = False,
     ports_file: Path | None = None,
 ) -> dict[str, int]:
@@ -207,6 +223,13 @@ def resolve_ports(
     if hearing:
         ports["HEARING_HOST_PORT"] = pick(
             "HEARING_HOST_PORT", "HEARING_PORT_BASE", "5092", "hearing server"
+        )
+    if embeddings:
+        ports["EMBEDDINGS_HOST_PORT"] = pick(
+            "EMBEDDINGS_HOST_PORT",
+            "EMBEDDINGS_PORT_BASE",
+            "8081",
+            "embeddings server",
         )
     if browser:
         ports["BROWSER_HOST_PORT"] = pick(

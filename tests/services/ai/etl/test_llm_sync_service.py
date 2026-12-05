@@ -1,5 +1,6 @@
 """Tests for LLM sync service."""
 
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -917,22 +918,18 @@ class TestLocalSync:
         ).one()
         assert deployment.function_calling is True
 
-    async def test_a_model_the_engine_stopped_serving_leaves_the_picker(
-        self, sync_db_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The picker lists enabled models: one its engine no longer has
-        (removed, or one it cannot load) is turned off, and on again when
-        it comes back. Another engine's models are not its to turn off."""
+    @staticmethod
+    def _served(monkeypatch: pytest.MonkeyPatch, routes: dict[str, Any]) -> Any:
+        """A llama-server answering ``routes`` as the app's engine, with
+        the sync's lookups outside (labs, marks) stubbed."""
         import httpx
 
         from app.components.inference.llamacpp import LlamaCppEngine
         from app.services.ai.domains.llm.etl import llm_sync_service
-        from tests import _fake_llamacpp
         from tests._fake_ollama import serving
 
         engine = LlamaCppEngine(
-            "http://llamacpp:8080",
-            transport=httpx.MockTransport(serving(_fake_llamacpp.ROUTES)),
+            "http://llamacpp:8080", transport=httpx.MockTransport(serving(routes))
         )
         monkeypatch.setattr(llm_sync_service, "get_inference_engine", lambda: engine)
 
@@ -940,7 +937,59 @@ class TestLocalSync:
             """Labs and marks fetch from outside (their own tests)."""
 
         monkeypatch.setattr(llm_sync_service, "attach_labs", nothing)
-        monkeypatch.setattr(llm_sync_service, "attach_provider_marks", nothing)
+        return engine
+
+    async def test_a_model_goes_in_at_the_window_its_engine_gave_it(
+        self, sync_db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The window set on the model (``fit_context``) outranks the one it
+        was last seen serving: the history budget reads what Ollama loads."""
+        from tests import _fake_llamacpp
+
+        engine = self._served(monkeypatch, _fake_llamacpp.ROUTES)
+
+        async def fitted(models: list[str]) -> dict[str, int]:
+            return dict.fromkeys(models, 131072)
+
+        monkeypatch.setattr(engine, "fit_context", fitted)
+        await LLMSyncService(sync_db_session).sync(source="local")
+
+        model = sync_db_session.exec(
+            select(LargeLanguageModel).where(
+                LargeLanguageModel.model_id == "qwen2.5:7b"
+            )
+        ).one()
+        assert model.context_window == 131072
+
+    async def test_with_no_chat_server_no_local_model_stays_in_the_picker(
+        self, sync_db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``inference[no_chat]`` after an engine: its models go."""
+        from tests._fake_ollama import no_chat
+
+        no_chat(monkeypatch)
+        service = LLMSyncService(sync_db_session)
+        TestCatalogStats._served_model(service, "ollama", "qwen3:8b-mlx")
+        TestCatalogStats._served_model(service, "openai", "gpt-5")
+
+        await LLMSyncService(sync_db_session).sync_local()
+
+        enabled = {
+            m.model_id: m.enabled
+            for m in sync_db_session.exec(select(LargeLanguageModel)).all()
+        }
+        assert enabled == {"qwen3:8b-mlx": False, "gpt-5": True}
+
+    async def test_a_model_the_engine_stopped_serving_leaves_the_picker(
+        self, sync_db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The picker lists enabled models: one its engine no longer has
+        (removed, or one it cannot load) is turned off, and on again when
+        it comes back. An app runs one engine, so another's (left from
+        before a switch) have no server behind them and go too."""
+        from tests import _fake_llamacpp
+
+        self._served(monkeypatch, _fake_llamacpp.ROUTES)
         service = LLMSyncService(sync_db_session)
         TestCatalogStats._served_model(service, "llamacpp", "gpt-oss:20b")
         TestCatalogStats._served_model(service, "ollama", "qwen3:8b-mlx")
@@ -963,7 +1012,7 @@ class TestLocalSync:
         assert enabled == {
             "gpt-oss:20b": False,
             _fake_llamacpp.MODEL: True,
-            "qwen3:8b-mlx": True,
+            "qwen3:8b-mlx": False,
         }
 
     async def test_a_router_marks_what_a_loaded_model_can_do_and_keeps_the_rest(
@@ -972,24 +1021,9 @@ class TestLocalSync:
         """A loaded model's tools are read from its own props, so it can run
         a call. An unloaded one's are unknown: its deployment keeps what an
         earlier sync, with it loaded, said."""
-        import httpx
-
-        from app.components.inference.llamacpp import LlamaCppEngine
-        from app.services.ai.domains.llm.etl import llm_sync_service
         from tests import _fake_llamacpp
-        from tests._fake_ollama import serving
 
-        engine = LlamaCppEngine(
-            "http://llamacpp:8080",
-            transport=httpx.MockTransport(serving(_fake_llamacpp.ROUTER)),
-        )
-        monkeypatch.setattr(llm_sync_service, "get_inference_engine", lambda: engine)
-
-        async def nothing(*args: object) -> None:
-            """Labs and marks fetch from outside (their own tests)."""
-
-        monkeypatch.setattr(llm_sync_service, "attach_labs", nothing)
-        monkeypatch.setattr(llm_sync_service, "attach_provider_marks", nothing)
+        self._served(monkeypatch, _fake_llamacpp.ROUTER)
         service = LLMSyncService(sync_db_session)
         TestCatalogStats._served_model(service, "llamacpp", _fake_llamacpp.OTHER)
         other = sync_db_session.exec(

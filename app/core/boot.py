@@ -11,15 +11,6 @@ from app.core import edges_http, run_log, saved_settings
 from app.core.log import apply_log_level, logger, setup_logging
 
 
-async def apply_before_serving() -> None:
-    """``apply_saved_overrides`` for a process that reads on one event loop
-    and serves on another (the webserver's entrypoint): what the read
-    opened is closed before that loop ends, so serving opens its own rather
-    than reusing connections bound to a closed loop."""
-    await apply_saved_overrides()
-    await release()
-
-
 async def release() -> None:
     """What this process opened on its event loop (the cache's pool, the
     database's, the queue brokers), closed while the loop still runs: left
@@ -36,6 +27,16 @@ async def release() -> None:
     await shutdown_brokers()
 
 
+async def read_saved() -> list[str]:
+    """The saved settings applied, by name; none where they cannot be read
+    (the error logged): the process runs on ``.env``."""
+    try:
+        return await saved_settings.apply_saved()
+    except Exception:
+        logger.exception("Could not apply saved settings")
+        return []
+
+
 async def apply_saved_overrides() -> None:
     """Saved settings, and the model picked in the Overseer or with ``llm use``."""
     # Idempotent; a worker started by its own CLI (taskiq, dramatiq) has no
@@ -43,13 +44,8 @@ async def apply_saved_overrides() -> None:
     # and starts counting its calls out (``edges``).
     setup_logging()
     edges_http.install()
-    try:
-        applied = await saved_settings.apply_saved()
-    except Exception:
-        logger.exception("Could not apply saved settings")
-    else:
-        if applied:
-            logger.info("Saved settings applied: %s", ", ".join(applied))
+    if applied := await read_saved():
+        logger.info("Saved settings applied: %s", ", ".join(applied))
     apply_log_level()
     # A run's log where every process reads it: the webserver what a worker
     # or the scheduler wrote.

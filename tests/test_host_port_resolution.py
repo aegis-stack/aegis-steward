@@ -32,19 +32,19 @@ def _isolate_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 class TestLocalhostUrlHelper:
     def test_swaps_docker_hostname_for_localhost(self) -> None:
         url = Settings.localhost_url("postgresql://u:p@postgres:5432/db", {"postgres"})
-        assert url == "postgresql://u:p@localhost:5432/db"
+        assert url == "postgresql://u:p@127.0.0.1:5432/db"
 
     def test_host_port_overrides_container_port(self) -> None:
         url = Settings.localhost_url(
             "postgresql://u:p@postgres:5432/db", {"postgres"}, 5433
         )
-        assert url == "postgresql://u:p@localhost:5433/db"
+        assert url == "postgresql://u:p@127.0.0.1:5433/db"
 
     def test_preserves_auth_and_path(self) -> None:
         url = Settings.localhost_url(
             "postgresql://user:secret@postgres:5432/mydb", {"postgres"}, 5499
         )
-        assert url == "postgresql://user:secret@localhost:5499/mydb"
+        assert url == "postgresql://user:secret@127.0.0.1:5499/mydb"
 
     def test_passthrough_when_host_not_a_docker_service(self) -> None:
         # An already host-reachable URL is returned untouched, host port and all.
@@ -59,11 +59,11 @@ class TestRedisUrlEffective:
 
     def test_uses_host_port_when_set(self) -> None:
         s = Settings(REDIS_URL=self.URL, REDIS_HOST_PORT=6380)
-        assert s.redis_url_effective == "redis://localhost:6380"
+        assert s.redis_url_effective == "redis://127.0.0.1:6380"
 
     def test_defaults_to_container_port_when_unset(self) -> None:
         s = Settings(REDIS_URL=self.URL)
-        assert s.redis_url_effective == "redis://localhost:6379"
+        assert s.redis_url_effective == "redis://127.0.0.1:6379"
 
     def test_local_override_wins_over_host_port(self) -> None:
         s = Settings(
@@ -81,16 +81,36 @@ class TestRedisUrlEffective:
         assert s.redis_url_effective == self.URL
 
 
+class TestOllamaBaseUrlEffective:
+    URL = "http://ollama:11434"
+
+    def test_uses_host_port_when_set(self) -> None:
+        s = Settings(OLLAMA_BASE_URL=self.URL, OLLAMA_HOST_PORT=11500)
+        assert s.ollama_base_url_effective == "http://127.0.0.1:11500"
+
+    def test_translates_host_docker_internal(self) -> None:
+        s = Settings(OLLAMA_BASE_URL="http://host.docker.internal:11434")
+        assert s.ollama_base_url_effective == "http://127.0.0.1:11434"
+
+    def test_local_override_wins_over_host_port(self) -> None:
+        s = Settings(
+            OLLAMA_BASE_URL=self.URL,
+            OLLAMA_BASE_URL_LOCAL="http://localhost:9999",
+            OLLAMA_HOST_PORT=11500,
+        )
+        assert s.ollama_base_url_effective == "http://localhost:9999"
+
+
 class TestTraefikApiUrlEffective:
     URL = "http://traefik:8080"
 
     def test_uses_host_port_when_set(self) -> None:
         s = Settings(TRAEFIK_API_URL=self.URL, INGRESS_DASHBOARD_PORT=8090)
-        assert s.traefik_api_url_effective == "http://localhost:8090"
+        assert s.traefik_api_url_effective == "http://127.0.0.1:8090"
 
     def test_defaults_to_container_port_when_unset(self) -> None:
         s = Settings(TRAEFIK_API_URL=self.URL)
-        assert s.traefik_api_url_effective == "http://localhost:8080"
+        assert s.traefik_api_url_effective == "http://127.0.0.1:8080"
 
     def test_local_override_wins_over_host_port(self) -> None:
         s = Settings(

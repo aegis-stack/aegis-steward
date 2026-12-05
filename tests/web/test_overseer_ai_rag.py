@@ -19,6 +19,7 @@ pytest.importorskip("app.services.rag", reason="no RAG in this stack")
 
 from app.components.web_frontend import overseer_ai_rag  # noqa: E402
 from app.components.web_frontend.overseer_live import JOB_DONE, JOB_EVENT  # noqa: E402
+from app.core.cache import CacheService, get_cache  # noqa: E402
 from app.services.rag import knowable, sources  # noqa: E402
 from app.services.rag.knowable import Knowable  # noqa: E402
 from app.services.rag.models import (  # noqa: E402
@@ -27,6 +28,7 @@ from app.services.rag.models import (  # noqa: E402
     IndexedFile,
 )
 from app.services.rag.uploads import PATTERN  # noqa: E402
+from app.services.rag.vectorstore import EmbedderChangedError  # noqa: E402
 from app.services.system.jobs import JobSnapshot  # noqa: E402
 from tests.services.rag.fakes import FakeIndex, index_fixture  # noqa: E402, F401
 from tests.web.dom import (  # noqa: E402
@@ -102,6 +104,8 @@ def client(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(knowable, "knowable", lambda: KNOWABLE)
     monkeypatch.setattr(knowable, "paths_of", _read)
     sign_in(app, monkeypatch, status_with(services=[AI]))
+    kept = CacheService()  # each test's own: a listing kept is not the next's
+    app.dependency_overrides[get_cache] = lambda: kept
     return TestClient(app)
 
 
@@ -165,15 +169,18 @@ def test_a_collection_opens_with_its_files(
     html = client.get(f"{PARTIALS}/collections/docs/drawer").text
     # Room for the files' columns: the drawer widens for it.
     assert select(html, "[data-wide]")
-    [row] = table_rows(html, "#ai-collection-files table")
-    assert [text(row[c]) for c in ("Source", "Type", "Indexed")] == [
-        "/srv/docs/intro.md",
+    # Under the folder every file shares, said once, each by its name.
+    assert "/srv/docs" in text(one(html, "#ai-collection-files [data-under]"))
+    row = one(html, "#ai-collection-files [data-file]")
+    assert [text(cell) for cell in select(row, "[data-cell]")] == [
+        "intro.md",
         "markdown",
+        "12",
         "Oct 1",
     ]
     # The source opens in Overseer > Code, beside the icon of its type.
-    assert one(row["Source"], "a").get("href") == code
-    assert one(row["Source"], "[data-file-type]").get("data-file-type") == "markdown"
+    assert one(row, "[data-cell] a").get("href") == code
+    assert one(row, "[data-file-type]").get("data-file-type") == "markdown"
     # Its options behind one button: open it, read it again, remove it.
     menu = one(html, "#ai-collection-files details[data-dropdown]")
     assert text(one(menu, "a")) == "Open in Code" and one(menu, "a").get("href") == code
@@ -194,6 +201,124 @@ def test_a_collection_opens_with_its_files(
     more = one(actions, "details[data-dropdown]")
     assert text(one(more, "[hx-post$='/collections/docs/reindex']")) == "Re-index"
     assert text(one(more, "[hx-get*='confirm-delete']")) == "Delete collection"
+
+
+def test_a_collections_files_are_under_their_folders() -> None:
+    """Built from the paths recorded (not the disk, which may be another
+    machine's), the folder they all share dropped: a folder's own files,
+    then its folders by name, each with what is anywhere under it."""
+
+    def row(path: str, chunks: int) -> dict[str, Any]:
+        return {"source": {"path": path, "url": None}, "chunks": chunks}
+
+    tree = overseer_ai_rag.foldered(
+        [
+            row("/app/docs/b/deep/z.md", 4),
+            row("/app/docs/readme.md", 1),
+            row("/app/docs/a/x.md", 2),
+            row("/app/docs/b/y.md", 3),
+        ]
+    )
+    assert (tree["under"], tree["files"]) == ("/app/docs", 4)
+    assert tree["label"] == "4 files, 10 chunks"
+    assert [r["source"]["path"] for r in tree["rows"]] == ["readme.md"]
+    a, b = tree["folders"]
+    assert (a["name"], a["label"]) == ("a", "1 file, 2 chunks")
+    assert (b["name"], b["label"]) == ("b", "2 files, 7 chunks")
+    assert [r["source"]["path"] for r in b["rows"]] == ["y.md"]
+    assert [f["name"] for f in b["folders"]] == ["deep"]
+    # An uploaded file has no folder, and shares none with one that has.
+    mixed = overseer_ai_rag.foldered([row("notes.txt", 1), row("/srv/a.md", 1)])
+    assert mixed["under"] == ""
+    assert [r["source"]["path"] for r in mixed["rows"]] == ["notes.txt"]
+    assert [f["name"] for f in mixed["folders"]] == ["srv"]
+    # By name in any case; two recorded under one name are both there.
+    cased = overseer_ai_rag.foldered(
+        [row("/d/b.md", 1), row("/d/A.md", 1), row("//d/b.md", 1), row("/d/Z/q", 1)]
+    )
+    [d] = cased["folders"]
+    assert [r["source"]["path"] for r in d["rows"]] == ["A.md", "b.md", "b.md"]
+    assert [f["path"] for f in d["folders"]] == ["/d/Z"]
+    assert overseer_ai_rag.foldered([])["files"] == 0
+
+
+def _files(count: int, listings: list[str] | None = None) -> Any:
+    """A collection of ``count`` files in three folders, each listing of
+    it noted in ``listings``."""
+
+    async def files(name: str) -> list[IndexedFile]:
+        if listings is not None:
+            listings.append(name)
+        return [
+            IndexedFile(
+                source=f"/app/{n % 3}/f{n}.py",
+                chunks=1,
+                indexed_at=datetime(2026, 10, 1, 9),
+                content_type="python",
+            )
+            for n in range(count)
+        ]
+
+    return files
+
+
+def test_a_big_collection_opens_with_its_folders_shut(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A few files are all shown; hundreds would bury the drawer."""
+
+    def drawer(count: int) -> str:
+        monkeypatch.setattr(overseer_ai_rag, "collection_files", _files(count))
+        return client.get(f"{PARTIALS}/collections/docs/drawer").text
+
+    def folders(html: str) -> list[Any]:
+        return select(html, "#ai-collection-files details[data-folder]")
+
+    small = drawer(6)
+    few = folders(small)
+    assert [text(one(f, "[data-folder-name]")) for f in few] == ["0", "1", "2"]
+    assert all(f.get("open") is not None for f in few)
+    # One opened or shut stays so when the drawer is sent again.
+    assert few[0].get("data-fold") == "knowledge:docs:/0"
+    # A small one arrives whole: every row, nothing left to fetch.
+    assert len(select(small, "[data-file]")) == 6
+    assert select(small, "#ai-collection-files [hx-trigger^=intersect]") == []
+
+    count = overseer_ai_rag.OPEN + 1
+    big = drawer(count)
+    shut = folders(big)
+    assert not any(f.get("open") is not None for f in shut)
+    # A big one sends its folders' lines only: a folder's rows are read
+    # when it first opens (once: shut and opened again, they are there).
+    assert select(big, "[data-file]") == []
+    [first, *_] = [one(f, "[hx-get]") for f in shut]
+    url = f"{PARTIALS}/collections/docs/folder?path=/0"
+    assert (first.get("hx-get"), first.get("hx-trigger")) == (url, "intersect once")
+    rows = select(client.get(url).text, "[data-file]")
+    assert len(rows) == len(range(0, count, 3))
+    assert text(select(rows[0], "[data-cell]")[0]) == "f0.py"
+    gone = client.get(f"{PARTIALS}/collections/docs/folder?path=/nope")
+    assert gone.status_code == 404
+
+
+def test_a_big_collections_folders_share_one_listing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Opening the drawer lists the collection; each folder opened after
+    reads that listing, until the drawer is sent again."""
+    listings: list[str] = []
+    files = _files(overseer_ai_rag.OPEN + 1, listings)
+    monkeypatch.setattr(overseer_ai_rag, "collection_files", files)
+
+    folder = f"{PARTIALS}/collections/docs/folder"
+
+    client.get(f"{PARTIALS}/collections/docs/drawer")
+    for path in ("/0", "/1", "/2"):
+        assert client.get(folder, params={"path": path}).status_code == 200
+    assert listings == ["docs"]
+
+    client.get(f"{PARTIALS}/collections/docs/drawer")
+    assert listings == ["docs", "docs"]
 
 
 def test_a_collection_that_is_not_there_is_a_404(client: TestClient) -> None:
@@ -496,6 +621,25 @@ def test_search_offers_each_collection(
     assert options == ["docs", "code"]
 
 
+def test_a_search_the_index_refuses_says_why(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A collection another model embedded is not searched until it is
+    re-indexed: said as the error toast, the form as it was."""
+
+    stale = EmbedderChangedError("code", "one-model", "another")
+
+    async def refused(**kwargs: Any) -> list[Any]:
+        raise stale
+
+    monkeypatch.setattr(overseer_ai_rag, "search", refused)
+    response = client.post(
+        f"{PARTIALS}/rag/search", data={"collection": "code", "query": "tools"}
+    )
+
+    assert triggers(response)["toast"] == {"text": str(stale), "tone": "error"}
+
+
 def test_a_search_returns_ranked_chunks(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -509,6 +653,7 @@ def test_a_search_returns_ranked_chunks(
                 score=0.91,
                 content="Aegis is a stack.",
                 metadata={"source": "docs/intro.md"},
+                matched=["Aegis"],
             )
         ]
 
@@ -529,6 +674,13 @@ def test_a_search_returns_ranked_chunks(
     [row] = table_rows(response.text, "#ai-rag-results table")
     assert one(row["Source"], "a").get("href") == code
     assert one(row["Source"], "[data-file-type]").get("data-file-type") == "markdown"
+    # The names the question spelled out that it holds: why it is first.
+    assert text(row["Holds"]) == "Aegis"
+    # Its text under it, as source in a code block (its lines kept), open
+    # from the start: not a cell beside the path, squeezing it.
+    detail = one(response.text, "#ai-rag-results tr[data-detail] .code-block")
+    assert "Aegis is a stack." in text(detail)
+    assert "Text" not in row
 
 
 def test_an_empty_question_is_refused(client: TestClient) -> None:

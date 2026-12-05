@@ -290,6 +290,9 @@ class TestCalls:
             (text(b), b.get("hx-post")) for b in select(speaks, "[data-voice-pick]")
         ]
         assert picks == [("Nova, plain", f"{VOICES}/{voices['nova'].id}/active")]
+        # The shared dropdown, so app.js places it (above when there is no
+        # room below, inside a phone's screen) as it does every other menu.
+        assert one(speaks, "details[data-dropdown]") is not None
 
     def test_a_chain_shows_what_hears_thinks_and_speaks(
         self, hx: TestClient, voices: dict[str, VoiceProfile], calls: list[str]
@@ -381,6 +384,8 @@ class TestCalls:
             return True
 
         monkeypatch.setattr(settings, "SPEECH_BASE_URL", "http://server:5092/v1")
+        # The current model is OpenAI's, listed only with its key.
+        monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-test")
         monkeypatch.setattr(speech_server, "answers", answering)
         # The voice's own pick is OpenAI's, offered only with its key.
         monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-test")
