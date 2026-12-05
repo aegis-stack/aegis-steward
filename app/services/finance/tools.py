@@ -205,8 +205,9 @@ async def projection(
     """Cash walked forward from today through the scheduled bills and
     income, over any window: 'as_of', 'horizon_days',
     'start_balance_cents', 'end_balance_cents', 'upcoming_total_cents'
-    (signed, net of the window), 'bills' (what is due, positive
-    'amount_cents', soonest first) and 'points' (every occurrence with its
+    (signed, net of the window), 'bills_due_cents' and
+    'bills_overdue_cents', 'bills' (what is due, positive 'amount_cents',
+    'overdue', soonest first) and 'points' (every occurrence with its
     signed 'amount_cents' and the running 'balance_cents' after it, so the
     low point and the date it happens are read off the walk rather than
     re-derived).
@@ -221,11 +222,13 @@ async def projection(
     "What bills are due this week?" is ONE script, and this is it:
 
         due = await projection(days=7)
-        print(due["upcoming_total_usd"], due["bills"])
+        print(due["bills_due_usd"], due["bills_overdue_usd"], due["bills"])
 
     The answer is what it prints: never read ``bills()`` for it. A bill's
     stored 'next_expected_date' can be long past; the walk here already
-    dates each one in the window.
+    dates each one in the window. A bill late and due again is listed
+    twice on today, and both are owed. Say the due and the overdue
+    totals apart.
     """
     from app.services.finance.domains.planning.recurring.forecast import (
         project_balances,
@@ -236,22 +239,26 @@ async def projection(
         walk = await project_balances(
             session, owner_user_id=None, days=days, account_ids=account_ids
         )
+    due = upcoming_outflows(walk)
     return {
         "as_of": walk.as_of.isoformat(),
         "horizon_days": walk.horizon_days,
         "start_balance_cents": walk.start_balance,
         "end_balance_cents": walk.end_balance,
         "upcoming_total_cents": walk.upcoming_total,
+        "bills_due_cents": sum(b["amount"] for b in due if not b["overdue"]),
+        "bills_overdue_cents": sum(b["amount"] for b in due if b["overdue"]),
         "bills": [
             {
                 "name": bill["name"],
                 "date": bill["date"].isoformat(),
                 "due_date": bill["due_date"].isoformat() if bill["due_date"] else None,
+                "overdue": bill["overdue"],
                 "amount_cents": bill["amount"],
                 "category": bill["category"],
                 "bill_id": bill["bill_id"],
             }
-            for bill in upcoming_outflows(walk)
+            for bill in due
         ],
         "points": [
             {
@@ -413,9 +420,11 @@ def _found(
             "charges_cents": charges,
             "credits_cents": credits,
             "income_cents": income,
-            "by_payee": dict(sorted(by_payee.items(), key=lambda kv: -kv[1])),
-            "by_category": dict(sorted(by_category.items(), key=lambda kv: -kv[1])),
-            "by_month": dict(sorted(by_month.items())),
+            "by_payee_cents": dict(sorted(by_payee.items(), key=lambda kv: -kv[1])),
+            "by_category_cents": dict(
+                sorted(by_category.items(), key=lambda kv: -kv[1])
+            ),
+            "by_month_cents": dict(sorted(by_month.items())),
             "not_in_spending": other,
         },
     }

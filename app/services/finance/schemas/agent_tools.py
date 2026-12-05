@@ -48,9 +48,12 @@ class TransactionsSummary(TypedDict):
     credits_usd: NotRequired[str]
     income_cents: int
     income_usd: NotRequired[str]
-    by_payee: dict[str, int]  # spending cents, biggest first
-    by_category: dict[str, int]
-    by_month: dict[str, int]  # "YYYY-MM": spending cents, oldest first
+    by_payee_cents: dict[str, int]  # spending, biggest first
+    by_payee_usd: NotRequired[dict[str, str]]
+    by_category_cents: dict[str, int]
+    by_category_usd: NotRequired[dict[str, str]]
+    by_month_cents: dict[str, int]  # "YYYY-MM": spending, oldest first
+    by_month_usd: NotRequired[dict[str, str]]
     not_in_spending: dict[str, int]  # rows counted as something else: how many
 
 
@@ -112,7 +115,8 @@ class Cleanup(TypedDict):
 class DueBill(TypedDict):
     name: str
     date: str  # when the walk pays it (an overdue bill lands today)
-    due_date: str | None
+    due_date: str | None  # the day a late bill slipped; null when not late
+    overdue: bool
     amount_cents: int
     amount_usd: NotRequired[str]
     category: str | None
@@ -141,6 +145,10 @@ class Projection(TypedDict):
     end_balance_usd: NotRequired[str]
     upcoming_total_cents: int
     upcoming_total_usd: NotRequired[str]
+    bills_due_cents: int
+    bills_due_usd: NotRequired[str]
+    bills_overdue_cents: int
+    bills_overdue_usd: NotRequired[str]
     bills: list[DueBill]
     points: list[ProjectionPoint]
 
@@ -277,7 +285,8 @@ class Budget(TypedDict):
     limits: list[BudgetLine]  # what the user set
     commitments: list[BudgetLine]  # bills for context: never a limit
     stats: BudgetStats
-    changed_since: dict[str, int] | None  # an ended month filed into since
+    changed_since_cents: dict[str, int] | None  # an ended month filed into since
+    changed_since_usd: NotRequired[dict[str, str] | None]
 
 
 class Holding(TypedDict):

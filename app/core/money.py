@@ -3,10 +3,6 @@ dollars a model is shown beside the cents it computes with."""
 
 from typing import Any
 
-from pydantic import BaseModel
-
-from app.core.tools import result_data
-
 ZERO_DECIMAL_CURRENCIES = {"JPY", "KRW"}
 # Symbols for the codes a household ledger actually sees; anything else
 # shows its code.
@@ -18,35 +14,6 @@ def cents_named(data: dict[str, Any], *keys: str) -> dict[str, Any]:
     built elsewhere, named for a model that must not guess its unit (#291).
     """
     return {f"{k}_cents" if k in keys else k: v for k, v in data.items()}
-
-
-def with_dollars(value: Any) -> Any:
-    """``value`` with every ``*_cents`` whole number joined by its dollars
-    as ``*_usd`` (``-149203`` -> ``"-$1,492.03"``), all the way down.
-
-    What a model reads (#291): tools keep cents - scripts, cards and
-    proposals compute with them - and a model left to convert read an
-    unlabelled 297614 as dollars and put -149203 at -$149. The cents stay
-    so a later script can reuse the exact figure. Anything else, printed
-    text included, passes through. A tool that hands back a model is read
-    as its JSON data, so its cents are joined the same way."""
-    if isinstance(value, BaseModel):
-        value = result_data(value)
-    if isinstance(value, list):
-        return [with_dollars(item) for item in value]
-    if not isinstance(value, dict):
-        return value
-    out: dict[Any, Any] = {}
-    for key, item in value.items():
-        out[key] = with_dollars(item)
-        if (
-            isinstance(key, str)
-            and key.endswith("_cents")
-            and isinstance(item, int)
-            and not isinstance(item, bool)
-        ):
-            out[f"{key.removesuffix('_cents')}_usd"] = format_money(item)
-    return out
 
 
 def dollars(cents: int | None) -> float:
