@@ -18,7 +18,7 @@ granting these tools to shared agents.
 """
 
 from datetime import date
-from typing import Any, Literal, overload
+from typing import Any
 
 from app.core.db import get_async_session
 from app.core.formatting import payee_label
@@ -36,16 +36,12 @@ from app.services.finance.domains.ledger.queries.categories import (
     category_names_by_id,
 )
 from app.services.finance.domains.ledger.queries.flows import counted_as
-from app.services.finance.domains.ledger.queries.transactions import (
-    transactions_window_with_payees,
-)
 from app.services.finance.domains.ledger.transactions import (
     transaction_tags,
 )
 from app.services.finance.schemas import agent_tools as shapes
 from app.services.finance.utils import (
     current_date,
-    month_start_before,
 )
 
 # Sized for years of a personal ledger (a few thousand rows/year); rows
@@ -57,8 +53,6 @@ _TRANSACTIONS_ROW_CAP = 5000
 # How far ahead accounts() reports scheduled flows: one full monthly
 # cycle with margin, so a mid-month plan sees next month's rent.
 _UPCOMING_WINDOW_DAYS = 35
-# Monthly detail, or the rows (``detail``); the overloads say which.
-Ledger = shapes.LedgerMonths | shapes.Transactions
 
 
 # What the monthly figures count, said with them (#294): two reviews a day
@@ -72,72 +66,42 @@ LEDGER_SCOPE = (
 )
 
 
-@overload
-async def ledger(
-    months: int = 12, detail: Literal["monthly"] = "monthly"
-) -> shapes.LedgerMonths: ...
-@overload
-async def ledger(
-    months: int = 12, *, detail: Literal["transactions"]
-) -> shapes.Transactions: ...
-@overload
-async def ledger(months: int = 12, detail: str = "monthly") -> Ledger: ...
-
-
-async def ledger(months: int = 12, detail: str = "monthly") -> Ledger:
-    """Cash flow from the transaction ledger.
+async def ledger(months: int = 12) -> shapes.LedgerMonths:
+    """Cash flow by month from the transaction ledger: the SHAPE of
+    spending. The rows are ``transactions`` (``since=`` alone is a window).
 
     Args:
         months: How many months back to include (1-24).
-        detail: "monthly" or "transactions".
 
-    Monthly detail returns 'scope' (what is counted - say it when you
-    report a figure), 'months': a list, oldest first, of entries carrying
-    'month', 'income_cents', 'spend_cents', 'net_cents' and
-    'unfiled_cents' (credits filed as nothing, in neither figure - name
-    it when it is big enough to change the picture; the current month is
-    only so far), and
+    Returns 'scope' (what is counted - say it when you report a figure),
+    'months': a list, oldest first, of entries carrying 'month',
+    'income_cents', 'spend_cents', 'net_cents' and 'unfiled_cents'
+    (credits filed as nothing, in neither figure - name it when it is big
+    enough to change the picture; the current month is only so far), and
     'month_to_date': 'through_day', and 'this_month' beside
     'last_month_same_days' (each 'income', 'spending', 'unfiled', 'saved'
     in cents). Compare a part-finished month with
-    'last_month_same_days', never with last month's whole total. Transaction detail returns keys 'total', 'returned'
-    and 'transactions': a list, newest first, of rows shaped as
-    ``transactions`` returns them ('amount_cents' signed, negative =
-    outflow); fewer returned rows than 'total' means the page was capped.
+    'last_month_same_days', never with last month's whole total.
     """
-    if detail == "monthly":
-        span = max(1, min(int(months), 24))
-        async with get_async_session() as session:
-            rows, so_far = await month_review(
-                session, owner_user_id=None, months=span, today=current_date()
-            )
-        return {
-            "scope": LEDGER_SCOPE,
-            "month_to_date": so_far.model_dump(),
-            "months": [
-                {
-                    "month": row.month,
-                    "income_cents": row.income,
-                    "spend_cents": row.expense,
-                    "net_cents": row.net,
-                    "unfiled_cents": row.unfiled,
-                }
-                for row in rows
-            ],
-        }
-    if detail != "transactions":
-        raise ValueError('detail must be "monthly" or "transactions"')
-
     span = max(1, min(int(months), 24))
-    from_date = month_start_before(current_date(), span - 1)
     async with get_async_session() as session:
-        rows, total = await transactions_window_with_payees(
-            session,
-            from_date=from_date,
-            limit=_TRANSACTIONS_ROW_CAP,
+        rows, so_far = await month_review(
+            session, owner_user_id=None, months=span, today=current_date()
         )
-        items = await transaction_rows(session, rows)
-    return _found(total, items)
+    return {
+        "scope": LEDGER_SCOPE,
+        "month_to_date": so_far.model_dump(),
+        "months": [
+            {
+                "month": row.month,
+                "income_cents": row.income,
+                "spend_cents": row.expense,
+                "net_cents": row.net,
+                "unfiled_cents": row.unfiled,
+            }
+            for row in rows
+        ],
+    }
 
 
 async def transaction_rows(
@@ -145,7 +109,7 @@ async def transaction_rows(
 ) -> list[shapes.TransactionRow]:
     """A transaction as the agent reads it, whichever tool found it: one
     shape, so a field added reaches every tool (``bill_id`` once reached
-    ``transactions`` and not ``ledger``, #460). ``rows`` pairs each with
+    one tool and not another, #460). ``rows`` pairs each with
     its curated payee name, or None."""
     category_names = await category_names_by_id(
         session, {t.category_id for t, _name in rows if t.category_id is not None}
@@ -325,16 +289,18 @@ async def transactions(
     'transactions' - id, date, payee, amount_cents, category,
     category_id, uncategorized (no category, or a catch-all bucket), tags,
     account, memo, transfer, counts_as, pending, bill_id - newest first,
-    capped at ``limit``: 'returned' below 'total' means more match, so ask
-    for a higher limit, not for halves. 'summary' is what those rows add
-    up to: spending (charges less credits), income, and spending by payee
-    and by category. "What did groceries cost last month?" is ONE script:
+    capped at ``limit``. 'summary' is what EVERY match adds up to, however
+    few rows come back: spending (charges less credits), income, and
+    spending by payee, by category and by month (oldest first). "What did
+    groceries cost last month?", "the top five categories this year" and
+    "a chart of World Anvil by month" are each ONE script:
 
         found = await transactions(category="Groceries", since=..., until=...)
         print(found["summary"])
 
     and the answer is in what it prints: never sum or group the rows in a
-    second run, and never total a payee yourself.
+    second run, never split a window into halves, and never total a payee
+    yourself. Raise ``limit`` only to READ more rows.
     'counts_as' is what every total counts it as: income, spending (signed:
     a credit here lowers spending by its amount, whatever its payee), unfiled,
     transfer, split (by its lines) or not counted. Total by it, not by sign.
@@ -349,12 +315,11 @@ async def transactions(
     is fixed by recategorizing it to a spending category, which clears
     the flag - unless it is paired with a deposit on another account.
 
-    Use this, not ``ledger(detail="transactions")``, whenever the
-    question names a payee, an amount or a date: matching a receipt to
-    a charge used to mean pulling months of ledger into the sandbox and
+    Narrow by the question's payee, amount or date: matching a receipt
+    to a charge used to mean pulling months of rows into the sandbox and
     filtering in Python, which is slow, easy to get wrong, and pulled
-    two years of rows to find three. ``ledger`` is for the SHAPE of
-    spending; this is for the rows.
+    two years of rows to find three. ``ledger`` is the month-by-month
+    SHAPE of cash flow; this is the rows and their figures.
     """
     from app.services.finance.service import FinanceService
 
@@ -392,7 +357,9 @@ async def transactions(
             to_date=_date(until),
             tag_id=tag_id,
             category_id=category_id,
-            page_size=max(1, min(int(limit), _TRANSACTIONS_ROW_CAP)),
+            # Every match, so the figures are the whole window's; ``limit``
+            # caps only the rows handed back.
+            page_size=_TRANSACTIONS_ROW_CAP,
             # A search hides nothing: the register's default hid Dad's
             # mortgage from her, and she called it "already" right (#278).
             include_transfers=True,
@@ -403,7 +370,7 @@ async def transactions(
         items = await transaction_rows(
             session, [(t, payees.get(t.merchant_id)) for t in rows]
         )
-    return _found(total, items)
+    return _found(total, items, max(1, int(limit)))
 
 
 def _none_found(error: str) -> shapes.Transactions:
@@ -411,13 +378,16 @@ def _none_found(error: str) -> shapes.Transactions:
     return {**_found(0, []), "error": error}
 
 
-def _found(total: int, rows: list[shapes.TransactionRow]) -> shapes.Transactions:
-    """Rows with their figures (``TransactionsSummary``): every extra run
-    she made was one of these sums, and a payee total she wrote herself
-    was wrong."""
+def _found(
+    total: int, rows: list[shapes.TransactionRow], limit: int | None = None
+) -> shapes.Transactions:
+    """The first ``limit`` of ``rows`` with every row's figures
+    (``TransactionsSummary``): every extra run she made was one of these
+    sums, and a payee total she wrote herself was wrong."""
     charges = credits = income = 0
     by_payee: dict[str, int] = {}
     by_category: dict[str, int] = {}
+    by_month: dict[str, int] = {}
     other: dict[str, int] = {}
     for row in rows:
         kind, cents = row["counts_as"] or "not counted", row["amount_cents"]
@@ -428,12 +398,15 @@ def _found(total: int, rows: list[shapes.TransactionRow]) -> shapes.Transactions
             payee, category = row["payee"] or "(no payee)", row["category"] or "(none)"
             by_payee[payee] = by_payee.get(payee, 0) - cents
             by_category[category] = by_category.get(category, 0) - cents
+            month = row["date"][:7]
+            by_month[month] = by_month.get(month, 0) - cents
         else:
             other[kind] = other.get(kind, 0) + 1
+    shown = rows[:limit]
     return {
         "total": total,
-        "returned": len(rows),
-        "transactions": rows,
+        "returned": len(shown),
+        "transactions": shown,
         "summary": {
             "complete": len(rows) >= total,
             "spending_cents": charges - credits,
@@ -442,13 +415,14 @@ def _found(total: int, rows: list[shapes.TransactionRow]) -> shapes.Transactions
             "income_cents": income,
             "by_payee": dict(sorted(by_payee.items(), key=lambda kv: -kv[1])),
             "by_category": dict(sorted(by_category.items(), key=lambda kv: -kv[1])),
+            "by_month": dict(sorted(by_month.items())),
             "not_in_spending": other,
         },
     }
 
 
 for name, func, description in (
-    ("ledger", ledger, "Cash flow: monthly rollups or individual transactions"),
+    ("ledger", ledger, "Cash flow by month: income, spending and net"),
     (
         "transactions",
         transactions,

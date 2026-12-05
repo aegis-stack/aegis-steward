@@ -35,16 +35,22 @@ class TransactionRow(TypedDict):
 
 
 class TransactionsSummary(TypedDict):
-    """The returned rows' figures, counted as every spending total counts
-    them ('counts_as'): print this, not a second script that sums."""
+    """Every matching row's figures, however few came back, counted as
+    every spending total counts them ('counts_as'): print this, not a
+    second script that sums."""
 
-    complete: bool  # False: more rows match than came back (raise limit)
+    complete: bool  # False: the match passed the row cap; the figures are partial
     spending_cents: int  # charges less credits: what the rows cost
+    spending_usd: NotRequired[str]
     charges_cents: int
+    charges_usd: NotRequired[str]
     credits_cents: int  # refunds and credits filed as spending
+    credits_usd: NotRequired[str]
     income_cents: int
+    income_usd: NotRequired[str]
     by_payee: dict[str, int]  # spending cents, biggest first
     by_category: dict[str, int]
+    by_month: dict[str, int]  # "YYYY-MM": spending cents, oldest first
     not_in_spending: dict[str, int]  # rows counted as something else: how many
 
 
@@ -143,12 +149,14 @@ class PlanPoint(TypedDict):
     year: int
     age: int | None
     net_worth_cents: int
+    net_worth_usd: NotRequired[str]
 
 
 class RetirementIncome(TypedDict):
     name: str
     kind: str | None
     monthly_cents: int
+    monthly_usd: NotRequired[str]
     starts: str
 
 
@@ -195,7 +203,7 @@ class LedgerMonth(TypedDict):
 
 
 class LedgerMonths(TypedDict):
-    """``ledger``'s monthly detail; its transaction detail is ``Transactions``."""
+    """``ledger``'s months."""
 
     scope: str  # what is counted: say it with a figure
     month_to_date: MonthToDate
@@ -250,13 +258,18 @@ class BudgetLine(TypedDict):
 
 class BudgetStats(TypedDict):
     flexible_spent_cents: int
+    flexible_spent_usd: NotRequired[str]
     flexible_allocated_cents: int
+    flexible_allocated_usd: NotRequired[str]
     days_left_in_period: int
     over_budget_count: int
     over_budget_labels: list[str]
     fixed_total_cents: int
+    fixed_total_usd: NotRequired[str]
     left_in_limits_under_budget_cents: int
+    left_in_limits_under_budget_usd: NotRequired[str]
     net_left_cents: int
+    net_left_usd: NotRequired[str]
 
 
 class Budget(TypedDict):
@@ -284,6 +297,7 @@ class Upcoming(TypedDict):
 
 class Envelope(TypedDict):
     credit_cents: int | None  # per cadence period
+    credit_usd: NotRequired[str]
     cadence: str
     auto_credit: bool
     pays_for_tag: str | None
@@ -300,19 +314,23 @@ class Property(TypedDict):
     valuation_as_of: str | None
     is_estimate: bool | None
     purchase_price_cents: int | None
+    purchase_price_usd: NotRequired[str]
     purchase_date: str | None
     ownership_share_bps: int
     include_in_net_worth: bool
     equity_cents: NotRequired[int]  # these three only when a loan is linked
+    equity_usd: NotRequired[str]
     ltv_bps: NotRequired[int]
     liens: NotRequired[list[Lien]]
 
 
 class Goal(TypedDict):
     target_cents: int
+    target_usd: NotRequired[str]
     target_date: str | None
     status: str
     monthly_contribution_cents: int | None
+    monthly_contribution_usd: NotRequired[str]
     priority: int
 
 
@@ -320,12 +338,17 @@ class Liability(TypedDict):
     type: str | None
     interest_rate_bps: int | None
     minimum_payment_cents: int | None
+    minimum_payment_usd: NotRequired[str]
     next_payment_due: str | None
     last_statement_balance_cents: int | None
+    last_statement_balance_usd: NotRequired[str]
     last_payment_cents: int | None
+    last_payment_usd: NotRequired[str]
     last_payment_date: str | None
     ytd_interest_paid_cents: int | None
+    ytd_interest_paid_usd: NotRequired[str]
     ytd_principal_paid_cents: int | None
+    ytd_principal_paid_usd: NotRequired[str]
 
 
 class Account(TypedDict):
@@ -353,8 +376,11 @@ class Account(TypedDict):
 class Accounts(TypedDict):
     accounts: list[Account]
     net_worth_cents: int
+    net_worth_usd: NotRequired[str]
     assets_cents: int
+    assets_usd: NotRequired[str]
     liabilities_cents: int
+    liabilities_usd: NotRequired[str]
 
 
 class Charge(TypedDict):

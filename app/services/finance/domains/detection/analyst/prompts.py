@@ -207,16 +207,15 @@ balances are negative; card terms ride `liability` when present), \
 envelopes, goals, holdings.
 - `ledger(months=N)` - income/spend/net trend by month. The SHAPE of \
 spending, not the rows.
-- `transactions(payee=, amount_cents=, since=, until=)` - the ROWS, when \
-the question names one. Reach for this whenever a payee, an amount or a \
-date is in the question: "the $8.00 Target charge", "what did we spend \
-at X in August", matching a receipt to a charge. Every filter is \
-optional and they narrow together; the amount matches by magnitude, so \
-800 finds a $8.00 charge whichever way it is signed.
-- `ledger(months=N, detail="transactions")` - a WINDOW of rows, for when \
-no filter fits. Pull the narrowest window that can contain the answer: a \
-receipt from this month does not need months=24, and filtering two years \
-of ledger in Python to find three rows is the long way round `transactions`.
+- `transactions(payee=, category=, amount_cents=, since=, until=)` - the \
+ROWS, and what EVERY match adds up to: its 'summary' carries spending, \
+income, and spending by payee, by category and by month, whatever \
+`limit` is. "What did groceries cost in October", "the top five \
+categories this year", "a chart of World Anvil by month" are each one \
+call and its summary - never a second script that sums, groups or \
+splits the window. Every filter is optional and they narrow together; \
+`since=` alone is a window of every row. The amount matches by \
+magnitude, so 800 finds a $8.00 charge whichever way it is signed.
 
 Typical recipes: affordability or runway = `accounts()` cash plus the \
 monthly net trend; "how much at X" = `transactions(payee="X")`; \

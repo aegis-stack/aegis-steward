@@ -157,7 +157,7 @@ async def test_ledger_transactions_detail_lists_line_items(
     )
     await seed_txn(svc, account.id, 250_00, today, name="Paycheck")
 
-    result = await ai_tools.ledger(months=1, detail="transactions")
+    result = await ai_tools.transactions()
 
     assert result["total"] == 2
     starbucks = next(t for t in result["transactions"] if t["payee"] == "Starbucks")
@@ -183,15 +183,10 @@ async def test_ledger_transactions_use_the_curated_payee(
     session.add(txn)
     await session.commit()
 
-    result = await ai_tools.ledger(months=1, detail="transactions")
+    result = await ai_tools.transactions()
 
     payees = [t["payee"] for t in result["transactions"]]
     assert payees == ["Riverbend Grounded"]
-
-
-async def test_ledger_rejects_unknown_detail() -> None:
-    with pytest.raises(ValueError):
-        await ai_tools.ledger(detail="weekly")
 
 
 async def test_accounts_returns_the_full_balance_sheet(
@@ -863,7 +858,7 @@ async def test_transaction_detail_carries_the_ids_a_proposal_needs(
     )
     await session.commit()
 
-    result = await ai_tools.ledger(months=3, detail="transactions")
+    result = await ai_tools.transactions()
 
     row = next(r for r in result["transactions"] if r["payee"] == "Target")
     assert row["id"] == txn.id
@@ -946,7 +941,7 @@ async def test_ledger_rows_say_uncategorized_outright(
     await svc.categorize_transaction(filed.id, groceries.id, owner_user_id=1)
     await session.commit()
 
-    result = await ai_tools.ledger(months=3, detail="transactions")
+    result = await ai_tools.transactions()
 
     by_name = {r["payee"]: r for r in result["transactions"]}
     assert by_name["Bare"]["uncategorized"] is True
@@ -1052,13 +1047,11 @@ async def test_a_transaction_says_which_bill_it_pays(
     await session.commit()
 
     found = (await ai_tools.transactions(payee="card"))["transactions"]
-    read = (await ai_tools.ledger(months=1, detail="transactions"))["transactions"]
 
-    for rows in (found, read):
-        assert {t["date"]: t["bill_id"] for t in rows} == {
-            paid.isoformat(): stream.id,
-            unpaid.isoformat(): None,
-        }
+    assert {t["date"]: t["bill_id"] for t in found} == {
+        paid.isoformat(): stream.id,
+        unpaid.isoformat(): None,
+    }
 
 
 @pytest.mark.asyncio
@@ -1338,7 +1331,7 @@ async def test_ledger_rows_carry_their_tags(
     await tag_transactions(session, [txn.id], "Business", owner_user_id=None)
     await session.commit()
 
-    result = await ai_tools.ledger(months=3, detail="transactions")
+    result = await ai_tools.transactions()
 
     row = next(r for r in result["transactions"] if r["id"] == txn.id)
     assert row["tags"] == ["Business"]
@@ -1499,25 +1492,6 @@ async def test_projection_walks_cash_forward_over_a_requested_window(
     assert "upcoming_total_cents" in result
     point = result["points"][0]
     assert {"amount_cents", "balance_cents"} <= set(point)
-
-
-@pytest.mark.asyncio
-@pytest.mark.queryspy(threshold=3)  # the rows read twice: two calls
-async def test_a_transaction_reads_the_same_from_either_tool(
-    svc: FinanceService, session: AsyncSession
-) -> None:
-    """#460: the same row came back in two shapes - ``bill_id`` reached
-    one tool and not the other, and 'account' was "" in one and None in
-    the other. One builder, one shape."""
-    account = await seed_account(svc)
-    await seed_txn(svc, account.id, -4_50, current_date(), name="Starbucks")
-    await session.commit()
-
-    (found,) = (await ai_tools.transactions(payee="starbucks"))["transactions"]
-    (read,) = (await ai_tools.ledger(months=1, detail="transactions"))["transactions"]
-
-    assert found == read
-    assert {"bill_id", "uncategorized", "transfer", "memo", "tags"} <= set(found)
 
 
 @pytest.mark.asyncio
@@ -1814,6 +1788,42 @@ async def test_transactions_come_with_their_figures(
     assert summary["spending_cents"] == 91_44
     assert summary["by_payee"] == {"Stop & Shop": 80_34, "Acme": 11_10}
     assert summary["by_category"] == {"Food & Dining:Groceries": 91_44}
+
+
+async def test_the_figures_count_every_match_not_the_page(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """Asked for the top five categories of a year, she got 2,000 of 2,272
+    rows, split the year in halves, counted a day twice, and ran four
+    scripts for one chart. The figures are the whole match's; ``limit``
+    caps only the rows."""
+    account = await seed_account(svc)
+    groceries = await seed_category(session, "Food & Dining:Groceries")
+    today = current_date()
+    for cents in (-10_00, -20_00, -30_00):
+        await seed_txn(svc, account.id, cents, today, category_id=groceries.id)
+
+    found = await ai_tools.transactions(category="Groceries", limit=1)
+
+    assert (found["total"], found["returned"]) == (3, 1)
+    assert found["summary"]["complete"] is True
+    assert found["summary"]["spending_cents"] == 60_00
+
+
+async def test_the_figures_say_spending_by_month(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """A payee's chart over two years was a second script bucketing the
+    rows by month, every time. The months ride with the figures, oldest
+    first."""
+    account = await seed_account(svc)
+    for cents, day in ((-7_57, date(2026, 8, 28)), (-7_57, date(2026, 9, 28))):
+        await seed_txn(svc, account.id, cents, day, name="World Anvil")
+    await seed_txn(svc, account.id, -1_00, date(2026, 9, 2), name="World Anvil")
+
+    summary = (await ai_tools.transactions(payee="World Anvil"))["summary"]
+
+    assert summary["by_month"] == {"2026-08": 7_57, "2026-09": 8_57}
 
 
 async def _tax_year(svc: FinanceService, session: AsyncSession) -> list[int]:

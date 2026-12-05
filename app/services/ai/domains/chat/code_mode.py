@@ -49,6 +49,9 @@ to line-at-a-time execution.
 after another. You never need the `asyncio` MODULE (`gather`, `run`): \
 the tools are millisecond reads, so concurrency saves nothing, and \
 `asyncio.gather` without its import is this sandbox's most common crash.
+- Never name a variable after a tool (`bills = (await bills())["bills"]`): \
+the name then holds the data, and the next `await bills()` - in this run \
+or a later one - crashes. Name the data for what it holds: `rows`, `found`.
 - Show results ONLY by print()-ing plain data (strings, numbers, lists, \
 dicts). Never end a script on a bare non-data expression such as \
 `type(x)` - the tool report cannot carry it. `json.dumps` extras like \
@@ -79,8 +82,12 @@ or the conversation; say that figure beside it instead.
 
 def with_sandbox_rules(prompt: str, *, code_mode: bool) -> str:
     """``prompt`` with the sandbox's rules after it while ``code_mode`` is
-    on; once, should the prompt carry them already (a row seeded when they
-    lived in its persona)."""
-    if not code_mode or HEADING in prompt:
+    on, once: a row seeded when they lived in its persona has that copy
+    replaced (up to its next heading), so it never runs on old rules."""
+    if not code_mode:
         return prompt
+    before, found, after = prompt.partition(HEADING)
+    if found:
+        _old, heading, rest = after.partition("\n## ")
+        prompt = before.rstrip() + (f"\n\n## {rest}" if heading else "")
     return f"{prompt.rstrip()}\n\n{SANDBOX_RULES}"

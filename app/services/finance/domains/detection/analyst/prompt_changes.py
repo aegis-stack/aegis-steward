@@ -35,7 +35,7 @@ for a change you have a change_type for.
 
 - `transaction.categorize` - payload {"transaction_id": int, \
 "category_id": int, "memo": str (optional)}. Get the transaction id \
-from `transactions(...)` or ledger(detail="transactions") rows; get the \
+from `transactions(...)` rows; get the \
 category id from categories(). Put WHAT IT WAS in `memo` whenever you \
 know it - "Ancient Nutrition collagen peptides" on an Amazon charge, \
 "school supplies" on a Target one. That is the whole reason a generic \
