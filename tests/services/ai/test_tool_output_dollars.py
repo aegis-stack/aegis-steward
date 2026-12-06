@@ -14,46 +14,7 @@ from pydantic_ai.messages import ToolCallPart, ToolReturn
 from pydantic_ai.tools import ToolDefinition
 import pytest
 
-from app.core.money import with_dollars
 from app.services.ai.domains.chat.agent_loader import _tool_output_limits
-
-
-class TestWithDollars:
-    def test_every_cents_figure_gets_its_dollars_beside_it(self) -> None:
-        result = with_dollars(
-            {
-                "spent_cents": 297_614,
-                "months": [{"month": "2026-09", "net_cents": -149_203}],
-                "count": 3,
-                "label": "x_cents",
-            }
-        )
-        assert result["spent_cents"] == 297_614  # kept for her next script
-        assert result["spent_usd"] == "$2,976.14"
-        assert result["months"][0]["net_usd"] == "-$1,492.03"
-        assert "count_usd" not in result and result["label"] == "x_cents"
-
-    def test_only_whole_numbers_of_cents_are_money(self) -> None:
-        assert with_dollars({"flag_cents": True, "odd_cents": "12"}) == {
-            "flag_cents": True,
-            "odd_cents": "12",
-        }
-
-    def test_a_tool_that_hands_back_a_model_is_read_as_its_data(self) -> None:
-        """The template's tools return models (issue 587); steward's chat
-        reads dicts, so a model's cents get their dollars all the same."""
-        from pydantic import BaseModel
-
-        class Spend(BaseModel):
-            net_cents: int
-
-        assert with_dollars(Spend(net_cents=-149_203)) == {
-            "net_cents": -149_203,
-            "net_usd": "-$1,492.03",
-        }
-
-    def test_printed_output_passes_through(self) -> None:
-        assert with_dollars("net_cents: -149203") == "net_cents: -149203"
 
 
 async def _returned(tool: str, result: Any) -> Any:

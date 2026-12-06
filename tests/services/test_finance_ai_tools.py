@@ -1517,6 +1517,41 @@ async def test_a_projected_bill_says_which_bill_it_is(
 
 
 @pytest.mark.asyncio
+async def test_a_late_bill_is_told_apart_from_one_coming_due(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """Asked "what bills are due this week?", she read 38 bills, $13k,
+    nearly all dated today: every late bill lands on today, and only a
+    'due_date' that was there or not said which. She went to ``bills()``,
+    dropped a late bill also due today as a duplicate, and spent nine
+    scripts. Each bill now says it is late, and the walk totals both."""
+    account = await seed_account(svc, current_balance=500_000)
+    await seed_stream(
+        svc,
+        name="Gym",
+        expected_amount=5_000,
+        next_expected_date=current_date() - timedelta(days=3),
+        frequency="once",
+        account_id=account.id,
+    )
+    await seed_stream(
+        svc,
+        name="Phone",
+        expected_amount=8_000,
+        next_expected_date=current_date() + timedelta(days=2),
+        account_id=account.id,
+    )
+    await session.commit()
+
+    result = await ai_tools.projection(days=7)
+
+    late = {b["name"]: b["overdue"] for b in result["bills"]}
+    assert late == {"Gym": True, "Phone": False}
+    assert result["bills_overdue_cents"] == 5_000
+    assert result["bills_due_cents"] == 8_000
+
+
+@pytest.mark.asyncio
 async def test_projection_can_be_asked_about_one_account(
     svc: FinanceService, session: AsyncSession
 ) -> None:
@@ -1786,8 +1821,8 @@ async def test_transactions_come_with_their_figures(
     assert summary["complete"] is True
     assert (summary["charges_cents"], summary["credits_cents"]) == (92_31, 87)
     assert summary["spending_cents"] == 91_44
-    assert summary["by_payee"] == {"Stop & Shop": 80_34, "Acme": 11_10}
-    assert summary["by_category"] == {"Food & Dining:Groceries": 91_44}
+    assert summary["by_payee_cents"] == {"Stop & Shop": 80_34, "Acme": 11_10}
+    assert summary["by_category_cents"] == {"Food & Dining:Groceries": 91_44}
 
 
 async def test_the_figures_count_every_match_not_the_page(
@@ -1823,7 +1858,7 @@ async def test_the_figures_say_spending_by_month(
 
     summary = (await ai_tools.transactions(payee="World Anvil"))["summary"]
 
-    assert summary["by_month"] == {"2026-08": 7_57, "2026-09": 8_57}
+    assert summary["by_month_cents"] == {"2026-08": 7_57, "2026-09": 8_57}
 
 
 async def _tax_year(svc: FinanceService, session: AsyncSession) -> list[int]:

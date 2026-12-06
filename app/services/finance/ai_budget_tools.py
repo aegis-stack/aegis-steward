@@ -31,7 +31,7 @@ async def budget(period_month: int | None = None) -> Budget:
     question and cannot answer this one. ``period_month`` is YYYYMM for
     an earlier month; omitted means the current period. A month that has
     ended reads as it was recorded when it ended (its bills and income
-    then, not now), with 'changed_since' saying what was filed into it
+    then, not now), with 'changed_since_cents' saying what was filed into it
     later; one that ended before records were kept is read as it is now.
 
     Only 'limits' carry a real spend-vs-limit status. A commitment's
@@ -95,7 +95,7 @@ async def budget(period_month: int | None = None) -> Budget:
             "net_left_cents": sum(remaining),
         },
         # Cents, as recorded ("then") and as now, when filed into since.
-        "changed_since": closed.changed_since() if closed else None,
+        "changed_since_cents": closed.changed_since() if closed else None,
     }
 
 

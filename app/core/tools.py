@@ -183,7 +183,8 @@ def result_json(result: Any) -> str:
 
 def with_dollars(result: Any) -> Any:
     """``result`` with every ``*_cents`` whole number joined by its dollars
-    as ``*_usd`` (``-149203`` -> ``"-$1,492.03"``), all the way down: what a
+    as ``*_usd`` (``-149203`` -> ``"-$1,492.03"``), and every ``*_cents``
+    map of them by the same map in dollars, all the way down: what a
     model reads of a tool. Tools keep cents (scripts and cards compute with
     them, and a later script reuses the exact figure); a model left to
     convert read an unlabelled 297614 as dollars. A model is read as its
@@ -198,6 +199,10 @@ def _usd_key(key: Any) -> str | None:
     if isinstance(key, str) and key.endswith("_cents"):
         return f"{key.removesuffix('_cents')}_usd"
     return None
+
+
+def _usd(cents: int) -> str:
+    return format_value(cents / 100, "money")
 
 
 def _joined(data: Any) -> tuple[Any, bool]:
@@ -217,16 +222,22 @@ def _joined(data: Any) -> tuple[Any, bool]:
         out[key], inner = _joined(item)
         changed = changed or inner
         usd = _usd_key(key)
+        if usd is None or usd in data:
+            continue
         # ``type is int``: a bool is an int, and never money.
-        if usd is not None and type(item) is int and usd not in data:
-            out[usd] = format_value(item / 100, "money")
+        if type(item) is int:
+            out[usd] = _usd(item)
+            changed = True
+        # A map of cents (spending by month): its dollars, the same map.
+        elif isinstance(item, dict) and all(type(v) is int for v in item.values()):
+            out[usd] = {k: _usd(v) for k, v in item.items()}
             changed = True
     return (out, True) if changed else (data, False)
 
 
 def with_dollars_schema(schema: dict[str, Any] | None) -> dict[str, Any] | None:
-    """A tool's output schema naming the ``*_usd`` string ``with_dollars``
-    puts beside each ``*_cents`` property, so a validator holding a closed
+    """A tool's output schema naming the ``*_usd`` ``with_dollars`` puts
+    beside each ``*_cents`` property (a string, or a map of them), so a validator holding a closed
     model (``FIGURES`` forbids keys it does not name) admits the dollars."""
     if schema is None:
         return None
@@ -247,7 +258,11 @@ def _schema_joined(node: Any) -> None:
     if isinstance(properties, dict):
         for key in list(properties):
             if (usd := _usd_key(key)) is not None and usd not in properties:
-                properties[usd] = {"type": "string"}
+                properties[usd] = (
+                    {"type": "object", "additionalProperties": {"type": "string"}}
+                    if properties[key].get("type") == "object"
+                    else {"type": "string"}
+                )
 
 
 def result_text(result: Any) -> str:
