@@ -351,28 +351,27 @@ async def documents(
     matter_id: int | None = None,
     party_id: int | None = None,
 ) -> shapes.Shelf:
-    """What is on the shelf, by NAME rather than id: {'documents': [...],
-    'total': n}, the newest {page} of the n that matched, each with 'id',
-    'title', 'kind', 'form_type', 'tax_year', 'document_date', 'pages' and
-    'from' ({'party_id','name'}). 'q' matches the title - "county letter",
-    "delta invoice" - which is what a person has to go on; 'kind' is one of
-    {kinds}; 'matter_id' is what is filed on that matter, the way to see a
-    case's paper (never match titles); 'party_id' is what is filed under
-    that contact - their letters, mail included, the way to answer "what
-    has the school sent?" (find the contact with `parties` first);
-    'unattributed=True' is the working queue - documents NOBODY is tagged
-    on, whose letterhead nothing can read. Then `paper` reads one, and
-    document.metadata says what it is and who sent it.
+    """What is on the shelf, by NAME rather than id: {'documents', 'total',
+    'by_kind'} - the newest {page} of the 'total' that matched, and every
+    match by kind ("what paperwork do I have?" is that one call). Each has
+    'id', 'title', 'kind', 'form_type', 'tax_year', 'document_date',
+    'pages', 'from' (a LIST of {'party_id','name'}; empty: untagged). 'q' matches the title - "county letter", "delta invoice" -
+    which is what a person has to go on; 'kind' is one of {kinds};
+    'matter_id' is a case's paper (never match titles); 'party_id' is what
+    is filed under that contact, mail included - "what has the school
+    sent?" (find the contact with `parties` first); 'unattributed=True' is
+    the working queue, documents NOBODY is tagged on. Then `paper` reads
+    one, and document.metadata says what it is and who sent it.
     """
     from app.services.documents.domains.shelf import shelf
 
     tag = party_tag(party_id) if party_id is not None else None
     tag = matter_tag(matter_id) if matter_id is not None else tag
     async with get_async_session() as db:
-        found, total = await shelf(
+        found, total, by_kind = await shelf(
             db, q=q, kind=kind, tag=tag, unattributed=unattributed
         )
-    return {"documents": found, "total": total}
+    return {"documents": found, "total": total, "by_kind": by_kind}
 
 
 # The kinds and the page size from their one homes: typed out here, the

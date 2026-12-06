@@ -105,6 +105,74 @@ def _has_tag(label: Any) -> Any:
     return exists().where(DocumentTag.document_id == Document.id, label)
 
 
+def _shelf_where(
+    *,
+    owner_user_id: int | None = None,
+    kind: str | None = None,
+    tag: str | None = None,
+    channel: str | None = None,
+    include_superseded: bool = False,
+    title: str | None = None,
+    untagged: str | None = None,
+) -> list[Any]:
+    """The conditions a listing of live documents narrows by, for its
+    page and for every count of it: a filter on one and not the other is
+    a total that lies. Tags and versions are asked per document (EXISTS,
+    on their indexes), never as an IN over every tag or every version on
+    the shelf."""
+    where: list[Any] = [Document.deleted_at.is_(None)]
+    if owner_user_id is not None:
+        where.append(Document.owner_user_id == owner_user_id)
+    if kind is not None:
+        where.append(Document.kind == kind)
+    if tag is not None:
+        where.append(_has_tag(DocumentTag.label == tag))
+    if channel is not None:
+        where.append(Document.channel == channel)
+    if title:
+        where.append(col(Document.title).ilike(f"%{title}%"))
+    if untagged is not None:
+        where.append(~_has_tag(col(DocumentTag.label).startswith(untagged)))
+    if not include_superseded:
+        newer = aliased(Document)
+        where.append(
+            ~exists().where(
+                newer.supersedes_id == Document.id, newer.deleted_at.is_(None)
+            )
+        )
+    return where
+
+
+async def documents_by_kind(
+    db: AsyncSession,
+    *,
+    owner_user_id: int | None = None,
+    kind: str | None = None,
+    tag: str | None = None,
+    title: str | None = None,
+    untagged: str | None = None,
+) -> dict[str, int]:
+    """How many live documents of each kind match, most first: the whole
+    match ``documents_page`` pages, not a page of it."""
+    where = _shelf_where(
+        owner_user_id=owner_user_id,
+        kind=kind,
+        tag=tag,
+        title=title,
+        untagged=untagged,
+    )
+    count = func.count()
+    rows = (
+        await db.exec(
+            select(Document.kind, count)
+            .where(*where)
+            .group_by(Document.kind)
+            .order_by(count.desc())
+        )
+    ).all()
+    return {kind: int(n) for kind, n in rows}
+
+
 async def documents_page(
     db: AsyncSession,
     *,
@@ -128,30 +196,15 @@ async def documents_page(
     document another live document supersedes is reachable through
     that one, not beside it.
     """
-    # One list of conditions for the page and its count: a filter on one
-    # and not the other is a total that lies. Tags and versions are asked
-    # per document (EXISTS, on their indexes), never as an IN over every
-    # tag or every version on the shelf.
-    where: list[Any] = [Document.deleted_at.is_(None)]
-    if owner_user_id is not None:
-        where.append(Document.owner_user_id == owner_user_id)
-    if kind is not None:
-        where.append(Document.kind == kind)
-    if tag is not None:
-        where.append(_has_tag(DocumentTag.label == tag))
-    if channel is not None:
-        where.append(Document.channel == channel)
-    if title:
-        where.append(col(Document.title).ilike(f"%{title}%"))
-    if untagged is not None:
-        where.append(~_has_tag(col(DocumentTag.label).startswith(untagged)))
-    if not include_superseded:
-        newer = aliased(Document)
-        where.append(
-            ~exists().where(
-                newer.supersedes_id == Document.id, newer.deleted_at.is_(None)
-            )
-        )
+    where = _shelf_where(
+        owner_user_id=owner_user_id,
+        kind=kind,
+        tag=tag,
+        channel=channel,
+        include_superseded=include_superseded,
+        title=title,
+        untagged=untagged,
+    )
     query = select(Document).where(*where)
     count_query = select(func.count()).select_from(Document).where(*where)
     total = (await db.exec(count_query)).one()

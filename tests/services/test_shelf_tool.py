@@ -33,7 +33,7 @@ class TestTheShelf:
         await _doc(async_db_session, "Doe J Request.pdf")
         await _doc(async_db_session, "NYSLRS Monthly Statement.pdf")
 
-        found, total = await shelf(async_db_session, q="request")
+        found, total, _ = await shelf(async_db_session, q="request")
         assert [d["title"] for d in found] == ["Doe J Request.pdf"]
         assert total == 1
 
@@ -44,7 +44,7 @@ class TestTheShelf:
         from app.services.documents.domains.shelf import shelf
 
         await _doc(async_db_session, "Doe J Request.pdf")
-        found, _ = await shelf(async_db_session, q="DOE")
+        found, _, _ = await shelf(async_db_session, q="DOE")
         assert found
 
     @pytest.mark.asyncio
@@ -62,7 +62,7 @@ class TestTheShelf:
         async_db_session.add(DocumentTag(document_id=tagged.id, label=party_tag(7)))
         await async_db_session.flush()
 
-        found, total = await shelf(async_db_session, unattributed=True)
+        found, total, _ = await shelf(async_db_session, unattributed=True)
         assert [d["title"] for d in found] == ["Nobody Owns This.pdf"]
         assert total == 1
 
@@ -96,7 +96,7 @@ class TestTheShelf:
     ) -> None:
         from app.services.documents.domains.shelf import shelf
 
-        assert await shelf(async_db_session, q="nothing here") == ([], 0)
+        assert await shelf(async_db_session, q="nothing here") == ([], 0, {})
 
     @pytest.mark.asyncio
     @pytest.mark.queryspy(allow_n_plus_one=True)  # two searches, one after the other
@@ -112,7 +112,7 @@ class TestTheShelf:
         for n in range(SHELF_PAGE):
             await _doc(async_db_session, f"Check {n}.pdf")
 
-        found, total = await shelf(async_db_session, q="county")
+        found, total, _ = await shelf(async_db_session, q="county")
         assert [d["title"] for d in found] == ["County Letter.pdf"]
-        everything, total = await shelf(async_db_session)
+        everything, total, _ = await shelf(async_db_session)
         assert (len(everything), total) == (SHELF_PAGE, SHELF_PAGE + 1)
