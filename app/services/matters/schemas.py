@@ -175,6 +175,7 @@ class Shelf(TypedDict):
     # Every document that matched: more than are listed (the newest page)
     # means narrow by kind or title.
     total: int
+    by_kind: dict[str, int]  # every match, most first
 
 
 class WebOffer(TypedDict):

@@ -457,6 +457,27 @@ async def test_a_contacts_documents_are_listed_by_the_contact(
     assert [d["id"] for d in listed["documents"]] == [theirs.id]
 
 
+async def test_the_shelf_counts_every_match_by_kind(
+    async_db_session: AsyncSession,
+) -> None:
+    """Asked what paperwork there is, she printed all 406 documents, then
+    asked eight more times, one kind a run, to count them. The shelf counts
+    every match by kind, past the page."""
+    from app.services.documents.domains.shelf import SHELF_PAGE
+    from app.services.documents.service import DocumentService
+
+    documents = DocumentService(async_db_session)
+    for n in range(SHELF_PAGE):
+        await documents.ingest(f"l{n}".encode(), title=f"Letter {n}", kind="letter")
+    await documents.ingest(b"t", title="1099-INT, 2025", kind="tax")
+    await async_db_session.commit()
+
+    shelf = await ai_tools.documents()
+
+    assert shelf["by_kind"] == {"letter": SHELF_PAGE, "tax": 1}
+    assert len(shelf["documents"]) == SHELF_PAGE
+
+
 async def test_a_documents_figures_come_back_with_it(
     async_db_session: AsyncSession,
 ) -> None:

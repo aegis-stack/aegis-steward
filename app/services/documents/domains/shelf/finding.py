@@ -34,9 +34,10 @@ async def shelf(
     tag: str | None = None,
     unattributed: bool = False,
     owner_user_id: int | None = None,
-) -> tuple[list[dict[str, Any]], int]:
-    """What is on the shelf, newest first (SHELF_PAGE of them), and how
-    many matched: more than are listed means narrow the search.
+) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+    """What is on the shelf, newest first (SHELF_PAGE of them), how many
+    matched, and how many of each kind: more than are listed means narrow
+    the search, and "what paperwork is there?" is the kinds.
 
     ``q`` matches the title, case-insensitively, because that is what a
     person has to go on: "the county letter", "the Delta invoice".
@@ -51,24 +52,35 @@ async def shelf(
     """
     from sqlmodel import col, select
 
+    from app.services.documents import queries
     from app.services.documents.models import DocumentTag
-    from app.services.documents.service import DocumentService
     from app.services.matters.models import PARTY_TAG_PREFIX
     from app.services.matters.service import PartyService
 
     # Narrowed in the query, before the page is cut: filtered after it, a
     # title or an unplaced letter older than the newest page was never
     # found (2026-11-29).
-    rows, total = await DocumentService(db).list_documents(
+    title = (q or "").strip() or None
+    untagged = PARTY_TAG_PREFIX if unattributed else None
+    rows, total = await queries.documents_page(
+        db,
         owner_user_id=owner_user_id,
         kind=kind,
         tag=tag,
-        title=(q or "").strip() or None,
-        untagged=PARTY_TAG_PREFIX if unattributed else None,
+        title=title,
+        untagged=untagged,
         page_size=SHELF_PAGE,
     )
     if not rows:
-        return [], total
+        return [], total, {}
+    by_kind = await queries.documents_by_kind(
+        db,
+        owner_user_id=owner_user_id,
+        kind=kind,
+        tag=tag,
+        title=title,
+        untagged=untagged,
+    )
 
     senders: dict[int, list[int]] = {}
     names: dict[int, str] = {}
@@ -112,4 +124,4 @@ async def shelf(
                 ],
             }
         )
-    return listed, total
+    return listed, total, by_kind
