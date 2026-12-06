@@ -193,6 +193,7 @@ if TYPE_CHECKING:
         stages as call_stages,
     )
     from app.services.ai.domains.voice.live_voice import live_voice
+    from app.services.ai.domains.voice.open_calls import hold, release, tell_call
     from app.services.ai.domains.voice.overview import (
         VoiceOverview,
         can_run_now,

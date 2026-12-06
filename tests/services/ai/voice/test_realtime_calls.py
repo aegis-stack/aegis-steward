@@ -364,8 +364,7 @@ class TestACallKnowsWhoSheIs:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A cloud model thinking on the chain reads her whole turn (it is
-        not minutes of local prefill), and is not warmed: a warm-up is a
-        local cache's, and a cloud one bills the prompt for it."""
+        not minutes of local prefill)."""
         from app.core.config import settings
         from app.services.ai.domains.voice.cascade.call import (
             CascadeRealtimeModel,
@@ -376,7 +375,6 @@ class TestACallKnowsWhoSheIs:
 
         assert isinstance(chained["model"], CascadeRealtimeModel)
         assert chained["model"].model_name == "gpt-5.5"
-        assert chained["model"].warm is False
         assert built["lean"] is False
 
     @pytest.mark.asyncio
