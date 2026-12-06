@@ -219,3 +219,26 @@ class TestTheSenderDoesNotWaitOnItself:
             "conv-1",
             "I approved: x.",
         )
+
+
+@pytest.mark.asyncio
+async def test_an_open_call_is_told_instead_of_a_turn_on_the_worker(
+    async_db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.finance.domains.writes import announce as module
+
+    told: list[tuple[str, str]] = []
+
+    def tell_call(conversation_id: str, text: str) -> bool:
+        told.append((conversation_id, text))
+        return True
+
+    async def pool(name: str):
+        raise AssertionError("queued a turn while the call was open")
+
+    monkeypatch.setattr("app.services.ai.domains.voice.open_calls.tell_call", tell_call)
+    monkeypatch.setattr("app.components.worker.pools.get_queue_pool", pool)
+
+    await module.on_the_worker(async_db_session, "conv-1", "I approved: x.")
+
+    assert told == [("conv-1", "I approved: x.")]

@@ -129,9 +129,11 @@ failure that makes the whole report untrustworthy.
 """
 
 
-# Conversational, so warmer sampling than the analyst's restatement work,
-# and a budget sized for a chat answer plus the code-mode reasoning loop.
-FINANCE_CHAT_TEMPERATURE = 0.4
+# Her model's card gives a thinking model one temperature (Qwen4: 1.0, with
+# top_p 0.95 and top_k 20, which the engines default to); she runs on the
+# card's value, not a colder one. The budget is sized for a chat answer plus
+# the code-mode reasoning loop.
+FINANCE_CHAT_TEMPERATURE = 1.0
 
 
 FINANCE_CHAT_MAX_TOKENS = 4_000

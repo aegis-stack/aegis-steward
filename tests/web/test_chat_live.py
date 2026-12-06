@@ -15,6 +15,7 @@ from importlib.util import find_spec
 import json
 import queue
 import threading
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -228,10 +229,20 @@ class TestTheControls:
             one(page, f"#chat-call [data-call-{figure}]")
         # ``dropped``: the socket closed with no word from the server (the
         # webserver process killed), said rather than hung up in silence.
-        for state in ("live", "working", "muted", "dropped"):
+        for state in ("ringing", "live", "working", "muted", "dropped"):
             one(page, f"template#chat-mic-states [data-state={state}]")
         # The quiet, counted down to the hang-up on the status line.
         one(page, "template#chat-mic-states [data-state=hanging-up] [data-countdown]")
+
+    @pytest.mark.parametrize("headers", [{}, HX], ids=["page", "hx"])
+    def test_the_call_bar_rings_until_she_picks_up(
+        self, client: TestClient, headers: dict[str, str]
+    ) -> None:
+        """Her opening can be a long read: the bar says it is still ringing
+        (voice.js sets ``ringing`` until her first word), not Live."""
+        page = client.get(PAGE, headers=headers).text
+        assert one(page, "#chat-call [data-call-ringing]").text.strip() == "Calling..."
+        assert one(page, "#chat-call [data-call-live]").text.strip() == "Live"
 
     @pytest.mark.parametrize("headers", [{}, HX], ids=["page", "hx"])
     def test_the_calls_cost_splits_on_hover(
@@ -356,6 +367,9 @@ class TestTheCall:
         assert ready["conversation_id"]  # a call without one starts one
         assert ready["engine"] == {"label": "Gemini 3.8 Live"}
         assert ready["chooses"] is False  # it answers every turn
+        # How long you go unheard waiting on her opening: the page stops its
+        # ringback then, so the tone never reaches an open mic.
+        assert ready["deaf_for"] == chat_live.DEAF_UNTIL_OPENED_SECONDS
         assert voice == VOICE  # its voice, as the model spoke it
         assert gemini.live.audio == [b"\x10\x20"]  # yours, as the page sent it
         assert gemini.live.sent == [chat_live_lines.GREETING]  # it speaks first
@@ -408,6 +422,27 @@ class TestTheCall:
             chat_live_lines.CHECK_IN,
             chat_live_lines.GOODBYE,
         ]
+
+    def test_the_open_call_is_told_what_happens_beside_it(
+        self, client: TestClient, gemini: FakeRealtime, ended: threading.Event
+    ) -> None:
+        """An approval clicked on a call reaches the call (``open_calls``),
+        queued for its next turn, until the call is over."""
+        from app.services.ai.domains.voice.open_calls import tell_call
+
+        with client.websocket_connect(SOCKET) as ws:
+            conversation_id = ws.receive_json()["conversation_id"]
+            # Held once her opening is said, beside the socket's thread.
+            told = False
+            for _ in range(100):  # a bound, never a hang
+                if told := tell_call(conversation_id, "I approved: x."):
+                    break
+                time.sleep(0.01)
+            assert told
+            ws.close()
+            assert ended.wait(5)
+        assert gemini.live.enqueued == ["I approved: x."]
+        assert not tell_call(conversation_id, "I approved: y.")
 
     def test_a_picture_shown_on_the_call_is_looked_at_and_spoken_of(
         self,

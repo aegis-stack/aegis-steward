@@ -54,6 +54,7 @@ class FakeSession:
         self.ends = ends
         self.audio: list[bytes] = []
         self.sent: list[str] = []
+        self.enqueued: list[str] = []
         self.app_lines: list[str] = []  # the app's own lines (``SystemPromptPart``)
         self.interrupted: list[int] = []  # where each answer was cut off
         self.played_audio_bytes = 0
@@ -86,6 +87,9 @@ class FakeSession:
     async def send_audio(self, data: bytes) -> None:
         self.audio.append(data)
         self._flag("_heard").set()
+
+    def enqueue(self, content: str) -> None:
+        self.enqueued.append(content)
 
     async def send(self, content: Any) -> None:
         if isinstance(content, SystemPromptPart):

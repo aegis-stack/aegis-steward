@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, cast
 
 from pydantic_settings import BaseSettings
 
+from app.core.constants import CONTAINER_HOST
+
 if TYPE_CHECKING:
     from app.core.config import Settings
 
@@ -17,6 +19,8 @@ class InferenceEngineSettings(BaseSettings):
     """The engine: what ``get_inference_engine`` reads and the local AI
     provider of the same name chats with."""
 
+    # The engine while a cloud model is picked; a local model picked in the
+    # chat makes its own engine the app's (``inference_engine_class``).
     INFERENCE_ENGINE: str = "llamacpp"
     # On the host: the folder a llama-server router serves (``--models-dir``),
     # and where Ollama keeps its pulls (its own variable, and its default),
@@ -29,6 +33,10 @@ class InferenceEngineSettings(BaseSettings):
     # does not evict the chat's cached prompt.
     LLAMACPP_CONTEXT: int = 32768
     LLAMACPP_ARGS: str = "-fa on -np 2 -kvu"
+    # Tokens a model with its own MTP head drafts ahead (``make llama``: a
+    # preset for each such model; the flag on one without fails its load).
+    # One sped Qwen4's writing 15-30% here; 0 turns it off.
+    LLAMACPP_MTP_DRAFTS: int = 1
     # The model the compose service's router downloads and loads at start
     # (a Hugging Face repo[:quant]), listed under this name.
     LLAMACPP_MODEL: str = "ggml-org/Qwen3-1.7B-GGUF"
@@ -46,19 +54,44 @@ class InferenceEngineSettings(BaseSettings):
     LLAMACPP_BASE_URL: str = "http://host.docker.internal:8080"  # on the host
     # The host port ``make serve`` published its container on (``.env.ports``).
     LLAMACPP_HOST_PORT: int | None = None
+    # Splash, on the host alone (it runs on Metal: no container). Its own
+    # default port, 8000, is the app's.
+    SPLASH_BASE_URL: str = "http://host.docker.internal:8095"
+    # What ``make splash`` serves: a Hugging Face ``owner/repo[:variant]``,
+    # downloaded at the first start (this one: 20 GB), and any further
+    # ``splash serve`` flags. Its weights are freed after 10 idle minutes
+    # unless told otherwise (``--idle-release``).
+    SPLASH_MODEL: str = "mlx-community/Qwen4-35B-A3B-4bit"
+    SPLASH_ARGS: str = ""
+    # The window chat sizes its history to, up to what Splash holds (a
+    # million tokens of Qwen4); 0 is all of it.
+    SPLASH_CONTEXT: int = 131072
+    # The most a reply may think before it answers, in tokens; -1 leaves it
+    # to the model. Uncapped, one turn in seven of a long chat thought
+    # until the reply limit and answered nothing (Qwen4, 2026-12-06).
+    SPLASH_THINKING_TOKENS: int = 512
+
+    def _from_here(
+        self, url: str, service: str | None = None, host_port: int | None = None
+    ) -> str:
+        """An engine's URL from where this runs: off Docker, the host's
+        name, or its compose service's (``service``), is ``localhost``
+        (``Settings.localhost_url``)."""
+        settings = cast("Settings", self)  # mixed into Settings
+        if settings.is_docker:
+            return url
+        names = {CONTAINER_HOST, *([service] if service else [])}
+        return settings.localhost_url(url, names, host_port)
 
     @property
     def llamacpp_base_url_effective(self) -> str:
-        """llama-server's URL from where this runs: off Docker, the service
-        or host name is ``localhost`` (``Settings.localhost_url``)."""
-        settings = cast("Settings", self)  # mixed into Settings
-        if settings.is_docker:
-            return self.LLAMACPP_BASE_URL
-        return settings.localhost_url(
-            self.LLAMACPP_BASE_URL,
-            {"llamacpp", "host.docker.internal"},
-            self.LLAMACPP_HOST_PORT,
+        return self._from_here(
+            self.LLAMACPP_BASE_URL, "llamacpp", self.LLAMACPP_HOST_PORT
         )
+
+    @property
+    def splash_base_url_effective(self) -> str:
+        return self._from_here(self.SPLASH_BASE_URL)
 
 
 class SpeechServerSettings(InferenceEngineSettings):

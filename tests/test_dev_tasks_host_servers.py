@@ -1,9 +1,10 @@
-"""`make serve` runs Kokoro-FastAPI on the host, beside the containers.
+"""`make serve` runs the host's own servers, beside the containers.
 
-Compose starts containers only, and Kokoro-FastAPI runs on the Mac's GPU,
-which Docker cannot reach; so serve starts it (``make kokoro``'s command)
-where SPEECH_SERVER_DIR (or its default, ~/Kokoro-FastAPI) holds a
-checkout, and stop stops it.
+Compose starts containers only, and Kokoro-FastAPI and Splash run on the
+Mac's GPU, which Docker cannot reach; so serve starts each with its make
+target's command and stop stops it: Kokoro-FastAPI where SPEECH_SERVER_DIR
+(or its default, ~/Kokoro-FastAPI) holds a checkout, Splash where it is
+the engine and installed.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import pytest
 from scripts import dev_tasks
 
 KOKORO = ["uv", "run", "aegis-steward", "inference", "kokoro"]
+SPLASH = ["uv", "run", "aegis-steward", "inference", "splash"]
 
 
 class _Started:
@@ -28,7 +30,8 @@ def host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     """What serve and stop ran: compose commands under ``ran``, the process
     started under ``started``, the process groups signalled under
     ``killed``. A Kokoro-FastAPI checkout is at ``folder``, unnamed until a
-    test names it in ``.env``; the home holds none."""
+    test names it in ``.env``; the home holds none, and no Splash is
+    installed."""
     seen: dict[str, Any] = {"ran": [], "started": [], "killed": []}
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -36,6 +39,7 @@ def host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     monkeypatch.delenv("AEGIS_STACK_ENV_FILE", raising=False)
     monkeypatch.setattr(dev_tasks, "resolve_ports", lambda **_: {})
     monkeypatch.setattr(dev_tasks, "_deploy_agent_ready", lambda env: None)
+    monkeypatch.setattr(dev_tasks.shutil, "which", lambda name: None)
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: seen["ran"].append(cmd))
 
     def popen(cmd: list[str], **kw: Any) -> _Started:
@@ -110,3 +114,51 @@ def test_one_already_up_is_kept(
 
     assert host["started"] == [KOKORO]
     assert host["killed"] == [_Started.pid]
+
+
+def _splash_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dev_tasks.shutil, "which", lambda name: f"/bin/{name}")
+
+
+def test_serve_starts_splash_where_it_is_the_engine_and_stops_it(
+    host: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One model server, started by hand otherwise: a stack up on Splash
+    with no Splash running answers nothing."""
+    _splash_installed(monkeypatch)
+    Path(".env").write_text("INFERENCE_ENGINE=splash  # the local engine\n")
+
+    dev_tasks.serve()
+
+    assert host["started"] == [SPLASH]
+    assert host["killed"] == [_Started.pid]
+    assert not Path(".splash.pid").exists()
+
+
+def test_splash_in_the_background_is_left_to_stop(
+    host: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _splash_installed(monkeypatch)
+    Path(".env").write_text(
+        f"INFERENCE_ENGINE=splash\nSPEECH_SERVER_DIR={host['folder']}\n"
+    )
+
+    dev_tasks.serve(detach=True)
+    assert host["started"] == [KOKORO, SPLASH]
+    assert host["killed"] == []
+    dev_tasks.stop()
+
+    assert host["killed"] == [_Started.pid, _Started.pid]
+
+
+@pytest.mark.parametrize(("engine", "installed"), [("ollama", True), ("splash", False)])
+def test_no_splash_for_another_engine_or_where_it_is_not_installed(
+    host: dict[str, Any], monkeypatch: pytest.MonkeyPatch, engine: str, installed: bool
+) -> None:
+    if installed:
+        _splash_installed(monkeypatch)
+    Path(".env").write_text(f"INFERENCE_ENGINE={engine}\n")
+
+    dev_tasks.serve()
+
+    assert host["started"] == []

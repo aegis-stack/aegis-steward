@@ -55,7 +55,7 @@ from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.services.auth.domains.sessions.devices import DevicesMixin
 
-# Shared with ``cleanup_jobs.cleanup_expired_refresh_tokens_job``. Rows
+# Shared with ``jobs.cleanup_expired_refresh_tokens_job``. Rows
 # older than this are deleted; revoked rows stay visible for that grace
 # window so audit / forensic queries ("who-signed-out-when") still work.
 REFRESH_TOKEN_RETENTION_DAYS = 7
@@ -67,11 +67,6 @@ REFRESH_TOKEN_RETENTION_DAYS = 7
 # request fan-out + retries without meaningfully widening the replay
 # window an attacker would need to hit.
 REUSE_GRACE_SECONDS = 30
-
-# Minimum interval between opportunistic sweeps from ``rotate`` in
-# scheduler-less builds. One hour is a reasonable upper bound on table
-# growth without paying the delete cost on every rotation.
-_LAZY_SWEEP_INTERVAL = timedelta(hours=1)
 
 
 def _new_token_value() -> str:
@@ -110,11 +105,6 @@ def access_token(user: User, session_id: str) -> str:
 
 class RefreshService(DevicesMixin):
     """DB-backed refresh-token store with rotation + reuse detection."""
-
-    # Class-level cache for the lazy-sweep gate so the interval is
-    # shared across per-request service instances. ``None`` means the
-    # sweep has never run; the first eligible rotation primes it.
-    _last_sweep_at: datetime | None = None
 
     def __init__(self, db: AsyncSession) -> None:
         self.db = db

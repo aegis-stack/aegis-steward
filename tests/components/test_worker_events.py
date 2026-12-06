@@ -111,6 +111,23 @@ def test_every_queue_carries_the_shared_hooks(queue: str) -> None:
     assert all(own[hook].__module__.endswith("arq_hooks") for hook in ARQ_HOOKS)
 
 
+@pytest.mark.parametrize("queue", _arq_queues())
+def test_every_job_keeps_its_result_for_task_history_to_read(queue: str) -> None:
+    """``after_job_end`` reads how a job ended from arq's stored result;
+    with none kept it took success, and a warm-up that timed out showed as
+    completed (2026-12-07)."""
+    from app.components.worker.registry import get_worker_settings
+
+    settings = get_worker_settings(queue)
+    unkept = [
+        f.name
+        for f in settings.functions
+        if getattr(f, "keep_result_s", None) == 0
+        or (getattr(f, "keep_result_s", None) is None and settings.keep_result == 0)
+    ]
+    assert unkept == []
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("queue", _arq_queues())
 async def test_every_queue_records_its_jobs_in_task_history(
