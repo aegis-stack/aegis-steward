@@ -55,8 +55,10 @@ from app.services.ai.service import (
     ChatAttachment,
     LiveEngine,
     call_stages,
+    hold,
     live_engines,
     realtime_calls,
+    release,
     to_spoken,
 )
 from app.services.ai.service.trace import record_tool_call
@@ -241,6 +243,7 @@ async def _carry(
             # chooses: an "Okay" can go by unanswered, so a turn of yours
             # owes nothing until it speaks.
             "chooses": bool(session.profile.get("synthesizes_turn_boundary")),
+            "deaf_for": DEAF_UNTIL_OPENED_SECONDS,  # its ringback stops then
         }
     )
 
@@ -287,6 +290,8 @@ async def _carry(
         tasks.append(asyncio.create_task(clock(session)))
     try:
         await say(session, opening(conversation), as_app=as_app)
+        if not as_app:  # GPT-Live is not local: a turn beside it costs no cache
+            hold(conversation.id, session)
         hearing = asyncio.create_task(listen())
         tasks += [hearing, asyncio.create_task(stopped.wait())]
         await asyncio.wait(tasks[-2:], return_when=asyncio.FIRST_COMPLETED)
@@ -297,6 +302,7 @@ async def _carry(
         # call first): nothing it started outlives the call.
         for task in [*tasks, *looks]:
             task.cancel()
+        release(conversation.id, session)
         await session.close()
 
 

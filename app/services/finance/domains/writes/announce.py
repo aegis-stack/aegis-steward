@@ -103,8 +103,9 @@ async def announce_approval(rows: list[Any], *, send: Send) -> None:
 
 
 async def on_the_worker(db: AsyncSession, conversation_id: str, message: str) -> None:
-    """The real sender: a turn, queued. Running a model call inside the
-    approve request would make Approve sit waiting on one.
+    """The real sender: the call open on the conversation (``tell_call``),
+    else a turn, queued. Running a model call inside the approve request
+    would make Approve sit waiting on one.
 
     ``db`` is the REQUEST's session, never a fresh one. Touching the
     approved row after its commit had re-opened a transaction on that
@@ -115,6 +116,10 @@ async def on_the_worker(db: AsyncSession, conversation_id: str, message: str) ->
     """
     from app.components.worker.pools import get_queue_pool
     from app.models.conversation import Conversation
+    from app.services.ai.service import tell_call
+
+    if tell_call(conversation_id, message):
+        return
 
     conversation = await db.get(Conversation, conversation_id)
     user_id = conversation.user_id if conversation else "0"

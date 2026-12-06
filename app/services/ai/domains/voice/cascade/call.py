@@ -33,9 +33,7 @@ Say = Callable[[str], Awaitable[bytes]]
 class CascadeRealtimeModel(RealtimeModel):
     """``brain`` (any chat model) on a call: ``hear`` turns a finished turn
     (PCM16 at 16 kHz) into its words, ``say`` a sentence into PCM16 at 24
-    kHz, and ``ear`` makes each call's listener (``turns.Listener``). A
-    ``warm`` brain reads the call's context while the opening plays: a
-    local one's cache; a cloud one would bill the prompt for it."""
+    kHz, and ``ear`` makes each call's listener (``turns.Listener``)."""
 
     def __init__(
         self,
@@ -44,7 +42,6 @@ class CascadeRealtimeModel(RealtimeModel):
         hear: Hear,
         say: Say,
         ear: Callable[[], turns.Listener] = turns.Listener,
-        warm: bool = True,
     ) -> None:
         super().__init__(
             profile=RealtimeModelProfile(
@@ -54,7 +51,6 @@ class CascadeRealtimeModel(RealtimeModel):
             )
         )
         self.brain, self._hear, self._say, self._ear = brain, hear, say, ear
-        self.warm = warm
 
     @property
     def model_name(self) -> str:
@@ -86,8 +82,7 @@ class CascadeRealtimeModel(RealtimeModel):
 
 def local(model: str) -> bool:
     """Whether ``model`` (a Pydantic AI model string) runs on this machine:
-    its prompt is minutes of prefill, so it reads a lean turn and is warmed
-    before the first question."""
+    its prompt is minutes of prefill, so it reads a lean turn."""
     return split_model(model)[0] in LOCAL_PROVIDERS
 
 
@@ -115,7 +110,7 @@ async def for_call(ai: Any, model: str, *, user_id: str | None) -> CascadeRealti
         line = SpeechRequest(text=sentence, format=AudioFormat.WAV)
         return pcm_at(OUTPUT_RATE, (await ai.tts.synthesize(line, user_id)).audio)
 
-    return CascadeRealtimeModel(brain, hear=hear, say=say, warm=local(model))
+    return CascadeRealtimeModel(brain, hear=hear, say=say)
 
 
 def pcm_at(rate: int, audio: bytes) -> bytes:
