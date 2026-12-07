@@ -137,9 +137,17 @@ def test_link_ollama_without_ollama_says_where_it_looked(
     assert "OLLAMA_MODELS" in result.output
 
 
+def _became(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """Each argv this process would have become (``os.execvp``)."""
+    import os
+
+    became: list[list[str]] = []
+    monkeypatch.setattr(os, "execvp", lambda path, argv: became.append(argv))
+    return became
+
+
 def _serve_llama(monkeypatch: pytest.MonkeyPatch, **values: object) -> list[list[str]]:
     """``make llama`` with these settings, on port 8090: the argv it became."""
-    import os
 
     from app.components.inference.llamacpp import LlamaCppEngine
     from app.core.config import settings
@@ -151,8 +159,7 @@ def _serve_llama(monkeypatch: pytest.MonkeyPatch, **values: object) -> list[list
         "configured_url",
         classmethod(lambda cls: "http://localhost:8090"),
     )
-    became: list[list[str]] = []
-    monkeypatch.setattr(os, "execvp", lambda path, argv: became.append(argv))
+    became = _became(monkeypatch)
     assert invoke(["inference", "llama"]).exit_code == 0
     return became
 
@@ -399,7 +406,6 @@ def test_splash_serves_its_model_where_the_app_reaches_it(
     SPLASH_BASE_URL's port, with SPLASH_ARGS as typed, accepting the Host a
     container asks for: Splash refuses one it was not started accepting
     (403), and from a container the app asks for ``host.docker.internal``."""
-    import os
 
     from app.components.inference.splash import SplashEngine
     from app.core.config import settings
@@ -409,8 +415,7 @@ def test_splash_serves_its_model_where_the_app_reaches_it(
     monkeypatch.setattr(
         SplashEngine, "configured_url", classmethod(lambda cls: "http://localhost:8097")
     )
-    became: list[list[str]] = []
-    monkeypatch.setattr(os, "execvp", lambda path, argv: became.append(argv))
+    became = _became(monkeypatch)
 
     assert invoke(["inference", "splash"]).exit_code == 0
     assert became == [
@@ -443,3 +448,32 @@ def test_splash_not_installed_says_how_to_get_it(
 
     assert result.exit_code == 1
     assert "brew install" in result.output
+
+
+def test_mlx_audio_serves_where_the_app_reaches_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``make mlx-audio``: this process becomes mlx-audio's server, on
+    MLX_AUDIO_BASE_URL's port, through the host's launcher (it takes a clone's
+    clip inline); it loads Qwen3-TTS at the first line asked."""
+
+    from app.cli import inference
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "MLX_AUDIO_BASE_URL", "http://localhost:8891/v1")
+    became = _became(monkeypatch)
+
+    assert invoke(["inference", "mlx-audio"]).exit_code == 0
+    assert became == [
+        [
+            "uvx",
+            "--python",
+            "3.12",
+            "--from",
+            "mlx-audio[server]",
+            "python",
+            str(inference.MLX_AUDIO_HOST),
+            "--port",
+            "8891",
+        ]
+    ]

@@ -129,13 +129,17 @@ async def can_run_now(providers: list[Any]) -> set[str]:
 
 
 def _vendor_key(slug: str) -> str | None:
-    """The key a live engine's vendor (a catalog org's slug) is reached with."""
+    """The key a live engine's vendor (a catalog org's slug) is reached
+    with; None for one that takes none (a server on this machine)."""
+    from app.services.ai.models.provider_names import KEYLESS_PROVIDERS
     from app.services.ai.models.providers import PROVIDERS, AIProvider
 
     try:
-        return PROVIDERS[AIProvider(slug)].env_var
-    except ValueError, KeyError:
+        vendor = AIProvider(slug)
+    except ValueError:
         return None
+    spec = PROVIDERS.get(vendor)
+    return None if spec is None or vendor in KEYLESS_PROVIDERS else spec.env_var
 
 
 async def _prices() -> dict[str, Any]:

@@ -75,6 +75,10 @@ HER_REALTIME_DEFAULTS = (
             # its own over its backend's answer (2026-11-30). GPT-Live takes
             # the call's section as every engine does.
             "355181165fb85cf52f2aa49591bf504067b0dbfd7c832677ec481eebb992ad6b",
+            # Before it said not to name a finding ahead of its script: she
+            # said the toys ran through a shop she had not checked
+            # (2026-12-08).
+            "ea5c616a94156be7e0f4659527689dd54d6edd0f3ce467a52aaada2450d7eaae",
         }
     ),
 )
