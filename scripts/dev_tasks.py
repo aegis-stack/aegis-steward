@@ -9,6 +9,7 @@ env-file ternary, ``migrate-reset``'s confirmation prompt).
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import os
 from pathlib import Path
 import platform
@@ -16,10 +17,14 @@ import shutil
 import signal
 import subprocess
 import sys
+from typing import TYPE_CHECKING, NamedTuple
 
 from dotenv import dotenv_values
 
 from scripts.resolve_ports import docs_port, resolve_ports
+
+if TYPE_CHECKING:
+    from pydantic_settings import BaseSettings
 
 _COMPOSE_DEV = [
     "docker",
@@ -53,17 +58,16 @@ def _env_file() -> Path:
     return Path(named) if named else _DOTENV
 
 
-# Kokoro-FastAPI runs on the host, on its GPU (a Mac's, which Docker cannot
-# reach), and compose starts containers only: serve starts it with make
-# kokoro's command and keeps its pid here; stop stops it.
-_SPEECH_PID = Path(".kokoro.pid")
-_SPEECH_LOG = Path(".kokoro.log")
-
-
 def _env_value(key: str) -> str | None:
     """One variable of the containers' env file (``_env_file``)."""
     env_file = _env_file()
     return dotenv_values(env_file).get(key) if env_file.exists() else None
+
+
+def _setting(settings: type[BaseSettings], key: str) -> str:
+    """``key`` as the containers have it: their env file's, else its
+    default in ``settings``."""
+    return _env_value(key) or settings.model_fields[key].default
 
 
 def _speech_checkout() -> bool:
@@ -71,16 +75,48 @@ def _speech_checkout() -> bool:
     ``inference kokoro`` finds it."""
     from app.core.speech_settings import SpeechServerSettings
 
-    named = _env_value("SPEECH_SERVER_DIR") or (
-        SpeechServerSettings.model_fields["SPEECH_SERVER_DIR"].default
-    )
+    named = _setting(SpeechServerSettings, "SPEECH_SERVER_DIR")
     return Path(named).expanduser().is_dir()
 
 
-def _speech_running() -> bool:
-    """The Kokoro-FastAPI an earlier serve started (``serve-bg``) is still up."""
+def _splash_engine() -> bool:
+    """Splash is the engine (INFERENCE_ENGINE, or its default) and is
+    installed."""
+    from app.core.speech_settings import InferenceEngineSettings
+
+    engine = _setting(InferenceEngineSettings, "INFERENCE_ENGINE")
+    return engine == "splash" and shutil.which("splash") is not None
+
+
+class _HostServer(NamedTuple):
+    """A server that runs on the host, on its GPU (a Mac's, which Docker
+    cannot reach). Compose starts containers only, so serve starts it with
+    its make target's command (``inference <command>``) where it is
+    ``wanted``, keeps its pid in ``.<command>.pid``, and stop stops it."""
+
+    label: str
+    command: str
+    wanted: Callable[[], bool]
+
+    @property
+    def pid(self) -> Path:
+        return Path(f".{self.command}.pid")
+
+    @property
+    def log(self) -> Path:
+        return Path(f".{self.command}.log")
+
+
+_HOST_SERVERS = (
+    _HostServer("Kokoro-FastAPI", "kokoro", _speech_checkout),
+    _HostServer("Splash", "splash", _splash_engine),
+)
+
+
+def _host_server_running(server: _HostServer) -> bool:
+    """The one an earlier serve started (``serve-bg``) is still up."""
     try:
-        os.kill(int(_SPEECH_PID.read_text()), 0)
+        os.kill(int(server.pid.read_text()), 0)
     except FileNotFoundError, ValueError, ProcessLookupError:
         return False
     except PermissionError:
@@ -88,22 +124,22 @@ def _speech_running() -> bool:
     return True
 
 
-def _start_speech() -> None:
-    """Kokoro-FastAPI in its own process group, logging to ``.kokoro.log``:
-    Ctrl-C on serve reaches compose, and serve stops it after. One already
-    up is kept: a second could not bind its port, and its pid would hide
-    the first from stop."""
-    if not _speech_checkout() or _speech_running():
+def _start_host_server(server: _HostServer) -> None:
+    """``server`` in its own process group, logging to its log: Ctrl-C on
+    serve reaches compose, and serve stops it after. One already up is
+    kept: a second could not bind its port, and its pid would hide the
+    first from stop."""
+    if not server.wanted() or _host_server_running(server):
         return
-    with _SPEECH_LOG.open("ab") as log:
+    with server.log.open("ab") as log:
         started = subprocess.Popen(
-            ["uv", "run", "aegis-steward", "inference", "kokoro"],
+            ["uv", "run", "aegis-steward", "inference", server.command],
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-    _SPEECH_PID.write_text(str(started.pid))
-    print(f"Kokoro-FastAPI started on the host (log: {_SPEECH_LOG})")
+    server.pid.write_text(str(started.pid))
+    print(f"{server.label} started on the host (log: {server.log})")
 
 
 def _signal_group(pid: int) -> None:
@@ -117,10 +153,11 @@ def _signal_group(pid: int) -> None:
         pass  # already gone
 
 
-def _stop_speech() -> None:
-    if _SPEECH_PID.exists():
-        _signal_group(int(_SPEECH_PID.read_text()))
-        _SPEECH_PID.unlink()
+def _stop_host_servers() -> None:
+    for server in _HOST_SERVERS:
+        if server.pid.exists():
+            _signal_group(int(server.pid.read_text()))
+            server.pid.unlink()
 
 
 def _plaid_configured() -> bool:
@@ -215,17 +252,18 @@ def serve(*, detach: bool = False) -> None:
         cmd.append("-d")
     env["HOST_OS"], env["HOST_OS_URL"] = _host_os()
     _deploy_agent_ready(env)
-    _start_speech()
+    for server in _HOST_SERVERS:
+        _start_host_server(server)
     try:
         subprocess.run(cmd, env=env, check=True)
     finally:
         if not detach:
-            _stop_speech()
+            _stop_host_servers()
 
 
 def stop() -> None:
     print("Stopping services...")
-    _stop_speech()
+    _stop_host_servers()
     subprocess.run(
         [*_COMPOSE_DEV, "--profile", "dev", "down", "--remove-orphans"], check=True
     )

@@ -736,6 +736,18 @@ class TestFixtures:
         assert voice.tools == []
         assert voice.deployment_id is None  # follows the active model (see seeds)
 
+    def test_she_samples_as_her_model_card_says(self) -> None:
+        """She was seeded at 0.4. Qwen's card gives a thinking model one
+        temperature, 1.0, and she runs on no other setting than the card's:
+        typed or spoken."""
+        from app.services.finance.domains.detection.analyst.seeds import (
+            finance_chat_agent_definition,
+            finance_voice_agent_definition,
+        )
+
+        assert finance_chat_agent_definition()["temperature"] == 1.0
+        assert finance_voice_agent_definition()["temperature"] == 1.0
+
     @pytest.mark.queryspy(threshold=5)  # seeds twice, reads the agent back
     def test_second_run_adds_nothing(self, db_session: Session) -> None:
         analyst.load_finance_agent_fixtures(db_session)

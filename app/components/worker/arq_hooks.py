@@ -134,7 +134,8 @@ def for_queue(
         redis = ctx["events_redis"]
         job_id = str(ctx.get("job_id", "unknown"))
         await mark_idle(redis)
-        # arq's stored result says how it ended; without one, it succeeded.
+        # arq's stored result says how it ended (every job keeps one: a job
+        # with none would read as succeeded, whatever happened).
         success, error, task_name = True, None, None
         try:
             if raw := await redis.get(result_key_prefix + job_id):

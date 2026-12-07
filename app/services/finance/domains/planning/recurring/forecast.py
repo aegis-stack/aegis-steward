@@ -89,8 +89,7 @@ def upcoming_outflows(
         {
             "name": p.name,
             "date": p.date,
-            "due_date": p.due_date,
-            "overdue": p.due_date is not None,  # set only where it slipped
+            "due_date": p.due_date,  # set only where it slipped
             "amount": -p.amount,
             "category": p.category,
             "bill_id": p.stream_id,

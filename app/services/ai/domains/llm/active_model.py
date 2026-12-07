@@ -139,10 +139,15 @@ async def clear_active_override(
         return False
     await db.delete(selection)
     await db.flush()
+    _back_to_env(settings)
+    return True
+
+
+def _back_to_env(settings: Any) -> None:
+    """``settings`` on the .env model and provider captured at boot."""
     if _env_defaults is not None:
         settings.AI_MODEL = _env_defaults["model"]
         settings.AI_PROVIDER = _env_defaults["provider"]
-    return True
 
 
 async def load_into_settings(
@@ -156,7 +161,8 @@ async def load_into_settings(
     """
     remember_env_defaults(settings)
     selection = await resolve_override(db, owner_user_id=owner_user_id)
-    if selection is None:
+    if selection is None:  # none, or cleared by another process since
+        _back_to_env(settings)
         return False
     apply_to_settings(
         settings, model_id=selection.model_id, provider=selection.provider
@@ -170,11 +176,14 @@ async def sync_from_db(settings: Any) -> bool:
     Opens its own session, so a caller with no request and no session of its
     own can still ask. A database without the catalog table yet (a fresh
     install, a test) leaves the bootstrap defaults in place.
+
+    A reader: this runs before every job the system worker starts, and as
+    a writer it held the write lock across its read.
     """
     from app.core.db import get_async_session
 
     try:
-        async with get_async_session() as session:
+        async with get_async_session(read_only=True) as session:
             return await load_into_settings(session, settings)
     except SQLAlchemyError as exc:
         logger.debug(f"Active-model selection unavailable, using .env: {exc}")

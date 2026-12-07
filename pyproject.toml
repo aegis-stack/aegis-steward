@@ -255,7 +255,7 @@ cmd = "docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile
 
 
 [tool.poe.tasks.stop]
-help = "Gracefully stop all services (and the Kokoro-FastAPI serve started)"
+help = "Gracefully stop all services (and the Kokoro-FastAPI and Splash serve started)"
 script = "scripts.dev_tasks:stop"
 
 [tool.poe.tasks.clean]

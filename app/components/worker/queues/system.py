@@ -83,10 +83,11 @@ class WorkerSettings:
         # A long conversation's turns out of view, folded into its summary.
         functions.append(fold_conversation_task)
     if present("app.services.ai.domains.chat.warm"):
-        # A local model reads the chat's opening ahead: minutes, cold. No
-        # result kept, so its job id (one per model, ``enqueue_warm``) is
-        # free again once it ends.
-        functions.append(func(warm_chat_task, timeout=15 * 60, keep_result=0))
+        # A local model reads the chat's opening ahead: minutes, cold. Its
+        # result is kept a second: long enough for task history to read how
+        # it ended, short so its job id (one per model, ``enqueue_warm``) is
+        # free again.
+        functions.append(func(warm_chat_task, timeout=15 * 60, keep_result=1))
     if present("app.services.ai.domains.chat.sentiment"):
         # A conversation's sentiment, a task each.
         functions.append(score_conversation_task)

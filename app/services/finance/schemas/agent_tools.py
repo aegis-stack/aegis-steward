@@ -112,15 +112,20 @@ class Cleanup(TypedDict):
     uncategorized: list[CleanupRow]  # newest first
 
 
-class DueBill(TypedDict):
+class _WalkedBill(TypedDict):
     name: str
-    date: str  # when the walk pays it (an overdue bill lands today)
-    due_date: str | None  # the day a late bill slipped; null when not late
-    overdue: bool
     amount_cents: int
     amount_usd: NotRequired[str]
     category: str | None
     bill_id: int | None
+
+
+class DueBill(_WalkedBill):
+    date: str  # the day it comes due in the window
+
+
+class OverdueBill(_WalkedBill):
+    due_date: str  # the day it slipped; the walk pays it today
 
 
 class ProjectionPoint(TypedDict):
@@ -147,9 +152,10 @@ class Projection(TypedDict):
     upcoming_total_usd: NotRequired[str]
     bills_due_cents: int
     bills_due_usd: NotRequired[str]
+    due_bills: list[DueBill]
     bills_overdue_cents: int
     bills_overdue_usd: NotRequired[str]
-    bills: list[DueBill]
+    overdue_bills: list[OverdueBill]
     points: list[ProjectionPoint]
 
 

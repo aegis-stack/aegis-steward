@@ -237,9 +237,10 @@ def _runs_on(run: tuple[str, str]) -> Any:
     return chat_runs_on
 
 
-def test_a_warm_up_keeps_no_result_so_its_id_frees_when_it_ends() -> None:
+def test_a_warm_up_keeps_its_result_a_second_so_its_id_frees() -> None:
     """arq refuses an id whose result it still keeps (an hour by default):
-    the next switch to that model would not be warmed."""
+    the next switch to that model would not be warmed. Kept for none, task
+    history read a timed-out warm-up as completed (2026-12-07)."""
     from app.components.worker.queues.system import WorkerSettings
 
     [task] = [
@@ -247,4 +248,4 @@ def test_a_warm_up_keeps_no_result_so_its_id_frees_when_it_ends() -> None:
         for f in WorkerSettings.functions
         if getattr(f, "name", None) == "warm_chat_task"
     ]
-    assert task.keep_result_s == 0
+    assert task.keep_result_s == 1

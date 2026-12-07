@@ -94,7 +94,6 @@ if TYPE_CHECKING:
     )
     from app.services.ai.domains.llm.etl.queries import (
         catalog_is_populated,
-        former_engine_models,
         local_models_present,
     )
     from app.services.ai.domains.llm.llm_service import (
@@ -193,6 +192,7 @@ if TYPE_CHECKING:
         stages as call_stages,
     )
     from app.services.ai.domains.voice.live_voice import live_voice
+    from app.services.ai.domains.voice.open_calls import hold, release, tell_call
     from app.services.ai.domains.voice.overview import (
         VoiceOverview,
         can_run_now,

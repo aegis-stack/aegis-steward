@@ -7,7 +7,8 @@
    talk, so the quiet is counted here - only real quiet: you are not
    talking, the assistant's audio has played out, nothing is being worked
    on, no answer to what you said is still coming, you are not muted
-   (muting is on purpose). After the profile's
+   (muting is on purpose), and it has answered (its first audio, or your
+   words): its opening can be a long read. After the profile's
    seconds it checks in; still quiet, it says goodbye; once that has played
    and you have said nothing, the call ends. Words of yours call any of it
    off.
@@ -33,14 +34,17 @@
     leaving: false, // its goodbye is under way
     played: false, // ... and has played out
     spoke: false, // ... and you started speaking since
-    cut: false, // its reply was spoken over and is not yet done
+    cut: false, // its reply was spoken over: until that reply ends, or your next turn does
     turns: false, // the provider reports when you start and stop
     owed: false, // your turn ended: its answer is coming
     chooses: false, // it answers when it chooses to, not every turn (GPT-Live)
+    answered: false, // its first audio, or your words where its opening never came
   });
 
   const counting = (s) =>
-    s.quietMs > 0 && !(s.hearing || s.talking || s.working || s.owed || s.muted || s.leaving);
+    s.quietMs > 0 &&
+    s.answered &&
+    !(s.hearing || s.talking || s.working || s.owed || s.muted || s.leaving);
   const over = (s) => s.leaving && s.played && !s.hearing;
 
   // One event in; the next state, and what to do:
@@ -75,6 +79,7 @@
         // turn ends ('reply'); a timeout if a provider ever drops a turn.
         s.hearing = false;
         s.owed = !s.chooses;
+        s.cut = false; // what it says next answers this, not the cut reply
         break;
       case 'heard': // your transcript is done: the turn's end only where
         // the provider reports none (Gemini); elsewhere it can come late
@@ -84,11 +89,13 @@
       case 'words': // words of yours: the count starts over - and the goodbye
         // is off, unless they were said before it began (a late transcript)
         s.nudged = 0;
+        s.answered = true;
         if (!s.leaving || s.spoke) stay();
         break;
       case 'audio':
         s.talking = event.on;
         if (event.on) s.owed = false;
+        if (event.on) s.answered = true;
         if (s.leaving) s.played = !event.on;
         break;
       case 'cut': // spoken over: no goodbye played out, and the goodbye is off

@@ -1486,7 +1486,7 @@ async def test_projection_walks_cash_forward_over_a_requested_window(
 
     assert result["horizon_days"] == 365
     assert result["start_balance_cents"] == 500_000
-    rent = next(bill for bill in result["bills"] if bill["name"] == "Rent")
+    rent = next(bill for bill in result["due_bills"] if bill["name"] == "Rent")
     assert rent["amount_cents"] > 0 and "amount" not in rent
     assert result["end_balance_cents"] < result["start_balance_cents"]
     assert "upcoming_total_cents" in result
@@ -1512,7 +1512,7 @@ async def test_a_projected_bill_says_which_bill_it_is(
 
     result = await ai_tools.projection(days=30)
 
-    assert {b["bill_id"] for b in result["bills"]} == {stream.id}
+    assert {b["bill_id"] for b in result["due_bills"]} == {stream.id}
     assert stream.id in {p["bill_id"] for p in result["points"]}
 
 
@@ -1524,7 +1524,11 @@ async def test_a_late_bill_is_told_apart_from_one_coming_due(
     nearly all dated today: every late bill lands on today, and only a
     'due_date' that was there or not said which. She went to ``bills()``,
     dropped a late bill also due today as a duplicate, and spent nine
-    scripts. Each bill now says it is late, and the walk totals both."""
+    scripts. Each bill then said it was late, in one list under a due
+    total that counted four of its 34 rows: she ran the same script 42
+    times trying to square the two (2026-12-06). The late bills and the
+    ones coming due are two lists now, each under its own total, and a
+    late bill carries the day it was due, not today."""
     account = await seed_account(svc, current_balance=500_000)
     await seed_stream(
         svc,
@@ -1545,8 +1549,12 @@ async def test_a_late_bill_is_told_apart_from_one_coming_due(
 
     result = await ai_tools.projection(days=7)
 
-    late = {b["name"]: b["overdue"] for b in result["bills"]}
-    assert late == {"Gym": True, "Phone": False}
+    [late], [coming] = result["overdue_bills"], result["due_bills"]
+    assert (late["name"], late["amount_cents"]) == ("Gym", 5_000)
+    assert late["due_date"] == (current_date() - timedelta(days=3)).isoformat()
+    assert "date" not in late  # the walk pays it today; that is not when it was due
+    assert (coming["name"], coming["amount_cents"]) == ("Phone", 8_000)
+    assert coming["date"] == (current_date() + timedelta(days=2)).isoformat()
     assert result["bills_overdue_cents"] == 5_000
     assert result["bills_due_cents"] == 8_000
 
@@ -2051,7 +2059,7 @@ async def test_budget_keeps_commitments_out_of_the_limits(
     [
         ("bills", {"bills"}),
         ("bill_candidates", {"bills"}),
-        ("projection", {"bills", "points"}),
+        ("projection", {"due_bills", "overdue_bills", "points"}),
         ("transactions", {"total", "transactions"}),
     ],
 )

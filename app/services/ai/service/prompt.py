@@ -364,7 +364,9 @@ class PromptMixin(ContextsMixin):
                     format_readings(readings),
                     earlier_summary,
                     history,
-                    right_now,
+                    # Beside a question only: a call opening on the thread
+                    # alone took it for the latest topic (2026-12-07).
+                    right_now if question else None,
                     today_line() if question else None,
                     question,
                 ),
