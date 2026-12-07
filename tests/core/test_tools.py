@@ -187,6 +187,7 @@ EXPECTED_EFFECTS = {
     # steward's matters, insurance and mail
     "parties": "read",
     "matters": "read",
+    "matter": "read",
     "requests": "read",
     "facts": "read",
     "paper": "read",

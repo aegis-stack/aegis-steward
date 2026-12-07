@@ -149,6 +149,7 @@ async def transaction_rows(
             or (category_names.get(txn.category_id) or "").lower()
             in UNCATEGORIZED_CATEGORY_NAMES,
             "account": account_names.get(txn.account_id),
+            "account_id": txn.account_id,  # what accounts() calls it
             # The label axis, orthogonal to category ("Business" on
             # a Software row) - what tag rollups compute over.
             "tags": sorted(t.name for t in tags_by_txn.get(txn.id, [])),
@@ -298,6 +299,7 @@ async def transactions(
     tag: str | None = None,
     limit: int = 50,
     category: str | None = None,
+    account_ids: list[int] | None = None,
 ) -> shapes.Transactions:
     """Find PARTICULAR transactions, without reading the ledger.
 
@@ -306,13 +308,17 @@ async def transactions(
     magnitude (800 finds a $8.00 charge whichever way it is signed),
     ``since``/``until`` are ISO dates, ``tag`` is a tag's name (a year of
     "Tax Related" is one call), ``category`` a category's name, whole or
-    its last part ("Groceries": a month of it is one call). Returns 'total' (how many match) and
+    its last part ("Groceries": a month of it is one call), ``account_ids``
+    accounts' ids from ``accounts`` (a brokerage's year is one call).
+    Returns 'total' (how many match) and
     'transactions' - id, date, payee, amount_cents, category,
     category_id, uncategorized (no category, or a catch-all bucket), tags,
     account, memo, transfer, counts_as, pending, bill_id - newest first,
     capped at ``limit``. 'summary' is what EVERY match adds up to, however
-    few rows come back: spending (charges less credits), income, and
-    spending by payee, by category and by month (oldest first). "What did
+    few rows come back: spending (charges less credits), income, spending
+    by payee, by category, by tag and by month (oldest first), and income
+    by payee, by category and by tag - a year's tags are one call, never
+    counted over the rows handed back. "What did
     groceries cost last month?", "the top five categories this year" and
     "a chart of World Anvil by month" are each ONE script:
 
@@ -373,6 +379,7 @@ async def transactions(
         rows, total = await service.list_transactions(
             owner_user_id=None,
             query=payee or None,
+            account_ids=account_ids,
             amount=amount_cents,
             from_date=_date(since),
             to_date=_date(until),
@@ -399,6 +406,10 @@ def _none_found(error: str) -> shapes.Transactions:
     return {**_found(0, []), "error": error}
 
 
+def _biggest_first(cents: dict[str, int]) -> dict[str, int]:
+    return dict(sorted(cents.items(), key=lambda kv: -kv[1]))
+
+
 def _found(
     total: int, rows: list[shapes.TransactionRow], limit: int | None = None
 ) -> shapes.Transactions:
@@ -409,15 +420,25 @@ def _found(
     by_payee: dict[str, int] = {}
     by_category: dict[str, int] = {}
     by_month: dict[str, int] = {}
+    income_by_payee: dict[str, int] = {}
+    income_by_category: dict[str, int] = {}
+    by_tag: dict[str, int] = {}
+    income_by_tag: dict[str, int] = {}
     other: dict[str, int] = {}
     for row in rows:
         kind, cents = row["counts_as"] or "not counted", row["amount_cents"]
+        payee, category = row["payee"] or "(no payee)", row["category"] or "(none)"
         if kind == "income":
             income += cents
+            income_by_payee[payee] = income_by_payee.get(payee, 0) + cents
+            income_by_category[category] = income_by_category.get(category, 0) + cents
+            for tag in row["tags"]:
+                income_by_tag[tag] = income_by_tag.get(tag, 0) + cents
         elif kind == "spending":
             charges, credits = charges + max(-cents, 0), credits + max(cents, 0)
-            payee, category = row["payee"] or "(no payee)", row["category"] or "(none)"
             by_payee[payee] = by_payee.get(payee, 0) - cents
+            for tag in row["tags"]:
+                by_tag[tag] = by_tag.get(tag, 0) - cents
             by_category[category] = by_category.get(category, 0) - cents
             month = row["date"][:7]
             by_month[month] = by_month.get(month, 0) - cents
@@ -434,11 +455,13 @@ def _found(
             "charges_cents": charges,
             "credits_cents": credits,
             "income_cents": income,
-            "by_payee_cents": dict(sorted(by_payee.items(), key=lambda kv: -kv[1])),
-            "by_category_cents": dict(
-                sorted(by_category.items(), key=lambda kv: -kv[1])
-            ),
+            "by_payee_cents": _biggest_first(by_payee),
+            "by_category_cents": _biggest_first(by_category),
             "by_month_cents": dict(sorted(by_month.items())),
+            "income_by_payee_cents": _biggest_first(income_by_payee),
+            "income_by_category_cents": _biggest_first(income_by_category),
+            "by_tag_cents": _biggest_first(by_tag),
+            "income_by_tag_cents": _biggest_first(income_by_tag),
             "not_in_spending": other,
         },
     }

@@ -1869,6 +1869,82 @@ async def test_the_figures_say_spending_by_month(
     assert summary["by_month_cents"] == {"2026-08": 7_57, "2026-09": 8_57}
 
 
+async def test_the_figures_say_income_by_payee_and_category(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """Asked about a tax year, she printed spending by payee under an
+    "INCOME-BY-PAYEE" heading, then pulled the tag's rows again to split
+    income from spending by category (2026-12-07). Income rides with the
+    figures as spending does."""
+    account = await seed_account(svc)
+    consulting = await svc.get_or_create_category_from_hint("Income:Consulting")
+    salary = await svc.get_or_create_category_from_hint("Income:Salary")
+    today = current_date()
+    for cents, payee, category in (
+        (500_00, "Pure Proactive", consulting),
+        (250_00, "Pure Proactive", consulting),
+        (900_00, "iHeart", salary),
+    ):
+        await seed_txn(
+            svc, account.id, cents, today, name=payee, category_id=category.id
+        )
+    await seed_txn(svc, account.id, -12_00, today, name="Wix")
+
+    summary = (await ai_tools.transactions(since=today.isoformat()))["summary"]
+
+    assert summary["income_by_payee_cents"] == {
+        "iHeart": 900_00,
+        "Pure Proactive": 750_00,
+    }
+    assert summary["income_by_category_cents"] == {
+        "Income:Salary": 900_00,
+        "Income:Consulting": 750_00,
+    }
+    assert summary["by_payee_cents"] == {"Wix": 12_00}
+
+
+async def test_transactions_narrow_to_accounts(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """She asked for a brokerage's year by its id from accounts(); the
+    tool had no such filter and the run failed (2026-12-07)."""
+    checking = await seed_account(svc)
+    brokerage = await seed_account(svc, name="M1 Brokerage")
+    today = current_date()
+    await seed_txn(svc, checking.id, -5_00, today, name="COFFEE")
+    await seed_txn(svc, brokerage.id, -7_00, today, name="FEE")
+
+    found = await ai_tools.transactions(account_ids=[brokerage.id])
+
+    assert [row["payee"] for row in found["transactions"]] == ["FEE"]
+    # She grouped a year's rows by the ids accounts() gave her; a row said
+    # only its account's name, and every group came back empty.
+    assert found["transactions"][0]["account_id"] == brokerage.id
+
+
+async def test_the_figures_say_spending_and_income_by_tag(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """She counted a year's tags over the 50 rows she was handed and called
+    "Tax Related" two rows; it held 156 (2026-12-07). Each tag's totals
+    ride with the figures, over every match."""
+    account = await seed_account(svc)
+    consulting = await svc.get_or_create_category_from_hint("Income:Consulting")
+    day = date(2025, 9, 3)
+    work = await seed_txn(svc, account.id, -20_00, day, name="GitHub")
+    paid = await seed_txn(
+        svc, account.id, 500_00, day, name="Pure Proactive", category_id=consulting.id
+    )
+    await seed_txn(svc, account.id, -9_00, day, name="Netflix")
+    await svc.tag_transactions([work.id, paid.id], "Tax Related", owner_user_id=None)
+    await session.commit()
+
+    summary = (await ai_tools.transactions(since="2025-01-01", limit=1))["summary"]
+
+    assert summary["by_tag_cents"] == {"Tax Related": 20_00}
+    assert summary["income_by_tag_cents"] == {"Tax Related": 500_00}
+
+
 async def _tax_year(svc: FinanceService, session: AsyncSession) -> list[int]:
     account = await seed_account(svc)
     ids = []

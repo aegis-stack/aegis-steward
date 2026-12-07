@@ -19,7 +19,7 @@ from app.services.matters.service import PartyService
 import app.services.matters.tools as ai_tools
 from tests._session import opens
 
-EXPECTED_TOOLS = {"parties", "matters", "requests", "facts"}
+EXPECTED_TOOLS = {"parties", "matters", "matter", "requests", "facts"}
 
 
 @pytest.fixture(autouse=True)
@@ -113,6 +113,67 @@ async def test_requests_says_what_is_answered_and_what_is_missing(
     answered = {item["asked"]: item["document_id"] for item in rows[0]["items"]}
     assert answered["A copy of the power of attorney"] == 99
     assert answered["Proof of GROSS monthly income"] is None
+
+
+@pytest.mark.queryspy(allow_n_plus_one=True)  # by name, then by id: two calls in turn
+async def test_one_case_comes_back_whole_by_its_name(
+    async_db_session: AsyncSession,
+) -> None:
+    """ "Tell me about the Medicaid renewal" took two rounds: every case and
+    every request to find its id, then its papers and facts by that id.
+    One call by name now, and the asks counted as asks: the case row's
+    'requests' counts LETTERS, read as "1 of 5 items open" with two open."""
+    from app.services.documents.service import DocumentService
+    from app.services.matters.models import matter_tag
+
+    db = async_db_session
+    matter_id, request_id = await _renewal(db)
+    service = RequestService(db)
+    items = await service.items(request_id)
+    await service.attach(items[0].id, 99, "Power of attorney.pdf")
+    james = next(
+        p for p in (await ai_tools.parties())["parties"] if p["name"] == "James Doe"
+    )
+    await FactService(db).record(
+        subject_party_id=james["id"],
+        matter_id=matter_id,
+        attribute="gross_income",
+        label="Pension",
+        value_cents=217894,
+        period="month",
+        provenance="stated",
+    )
+    letter_id = await _on_file(db, pages=None)
+    await DocumentService(db).tag(letter_id, matter_tag(matter_id))
+    await db.commit()
+
+    case = await ai_tools.matter("medicaid")
+    by_id = await ai_tools.matter(matter_id)
+
+    assert "error" not in case and "error" not in by_id
+    assert case["matter"]["id"] == matter_id
+    assert case["asks"] == {"open": 1, "total": 2}
+    assert [r["id"] for r in case["requests"]] == [request_id]
+    assert len(case["requests"][0]["items"]) == 2
+    assert [d["id"] for d in case["documents"]] == [letter_id]
+    assert [f["label"] for f in case["facts"]] == ["Pension"]
+    assert by_id["matter"]["id"] == matter_id
+
+
+@pytest.mark.queryspy(allow_n_plus_one=True)  # two names asked in turn
+async def test_a_case_name_that_matches_none_or_two_says_which_there_are(
+    async_db_session: AsyncSession,
+) -> None:
+    matter_id, _ = await _renewal(async_db_session)
+    await MatterService(async_db_session).open(title="Medicaid appeal", kind="medicaid")
+    await async_db_session.commit()
+
+    both = await ai_tools.matter("medicaid")
+    none = await ai_tools.matter("dental")
+
+    assert "matter" not in both and "matter" not in none
+    assert "Medicaid renewal" in both["error"] and "Medicaid appeal" in both["error"]
+    assert "Medicaid renewal" in none["error"]
 
 
 async def test_facts_carry_their_source_and_the_rate_read_as_a_month(

@@ -178,6 +178,19 @@ class Shelf(TypedDict):
     by_kind: dict[str, int]  # every match, most first
 
 
+class Asks(TypedDict):
+    open: int  # unanswered on the letters still open
+    total: int  # on every letter; alternatives count once (``standing``)
+
+
+class WholeMatter(TypedDict):
+    matter: MatterRow
+    asks: Asks
+    requests: list[RequestRow]  # every letter, settled ones too
+    documents: list[ShelfRow]
+    facts: list[FactRow]
+
+
 class WebOffer(TypedDict):
     field: str
     label: NotRequired[str]
