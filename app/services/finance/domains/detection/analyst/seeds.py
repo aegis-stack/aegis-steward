@@ -246,6 +246,8 @@ FINANCE_CHAT_TOOL_NAMES = (
     # exactly what the snapshot must not carry.
     "parties",
     "matters",
+    # One case whole, by name: finding its id first was a round of its own.
+    "matter",
     # What is outstanding, by deadline, with what each item is answered
     # by - the three piles of the renewal said out loud.
     "requests",

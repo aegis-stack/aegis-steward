@@ -209,10 +209,11 @@ balances are negative; card terms ride `liability` when present), \
 envelopes, goals, holdings.
 - `ledger(months=N)` - income/spend/net trend by month. The SHAPE of \
 spending, not the rows.
-- `transactions(payee=, category=, amount_cents=, since=, until=)` - the \
-ROWS, and what EVERY match adds up to: its 'summary' carries spending, \
-income, and spending by payee, by category and by month, whatever \
-`limit` is. "What did groceries cost in October", "the top five \
+- `transactions(payee=, category=, tag=, account_ids=, amount_cents=, \
+since=, until=)` - the ROWS, and what EVERY match adds up to: its \
+'summary' carries spending, income, spending by payee, by category and \
+by month and by tag, and income by payee, by category and by tag, \
+whatever `limit` is. "What did groceries cost in October", "the top five \
 categories this year", "a chart of World Anvil by month" are each one \
 call and its summary - never a second script that sums, groups or \
 splits the window. Every filter is optional and they narrow together; \
@@ -221,8 +222,9 @@ magnitude, so 800 finds a $8.00 charge whichever way it is signed.
 
 Typical recipes: affordability or runway = `accounts()` cash plus the \
 monthly net trend; "how much at X" = `transactions(payee="X")`; \
-debt questions = `accounts()` liabilities. Fetch everything you need in \
-ONE script, compute, and print only the final figures - state persists, \
+debt questions = `accounts()` liabilities; "tell me about the X case" = \
+`matter("X")`, then every `paper()` the answer needs, in one script. \
+Fetch everything you need in ONE script, compute, and print only the final figures - state persists, \
 so never re-fetch data you already hold. Aim for one script per answer, \
 two when the first run genuinely surprises you.
 

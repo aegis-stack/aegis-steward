@@ -126,8 +126,7 @@ class TestLookUpContactFallsBackToSearch:
     ) -> None:
         """Live: Maple Nursing Care Center, three guessed domains, none
         confirmed, record left blank (2026-09-18)."""
-        from app.services.matters import domain_lookup
-        from app.services.matters import tools as ai_tools
+        from app.services.matters import contact_tools, domain_lookup
 
         tried: list[list[str]] = []
 
@@ -148,7 +147,7 @@ class TestLookUpContactFallsBackToSearch:
         monkeypatch.setattr(domain_lookup, "confirm", confirm)
         monkeypatch.setattr(domain_lookup, "contact_page", contact_page)
 
-        found = await ai_tools.look_up_contact(
+        found = await contact_tools.look_up_contact(
             "Maple Nursing Care Center", ["maplenursingcarecenter.com"]
         )
         assert "error" not in found
@@ -165,8 +164,7 @@ class TestLookUpContactFallsBackToSearch:
     async def test_a_confirmed_guess_never_searches(
         self, brave: list[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.services.matters import domain_lookup
-        from app.services.matters import tools as ai_tools
+        from app.services.matters import contact_tools, domain_lookup
 
         async def confirm(name: str, candidates: list[str], **_: Any) -> str | None:
             return candidates[0]
@@ -177,7 +175,9 @@ class TestLookUpContactFallsBackToSearch:
         monkeypatch.setattr(domain_lookup, "confirm", confirm)
         monkeypatch.setattr(domain_lookup, "contact_page", contact_page)
 
-        found = await ai_tools.look_up_contact("Delta Dental", ["deltadentalins.com"])
+        found = await contact_tools.look_up_contact(
+            "Delta Dental", ["deltadentalins.com"]
+        )
         assert "error" not in found
 
         assert found["found_by"] == "guess"

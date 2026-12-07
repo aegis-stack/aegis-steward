@@ -21,6 +21,7 @@ from pydantic_ai import Agent
 from app.core.discovery import present
 from app.core.log import logger
 from app.services.ai.domains.chat.attachments import build_user_content
+from app.services.ai.domains.llm.model_factory import _server_extras
 from app.services.ai.domains.llm.waiting import say_warming, watch_prefill
 from app.services.ai.models import AIProvider, Conversation, MessageRole
 from app.services.ai.models.provider_names import LOCAL_PROVIDERS
@@ -128,14 +129,14 @@ async def warm_chat(ai: Any, agent_slug: str | None, user_id: str) -> int | None
         except Exception as exc:  # noqa: BLE001 - none saved yet: read it
             logger.info(f"Chat warm-up: no saved read restored ({exc})")
 
-    # Streamed, with llama-server's progress (``return_progress``): the
+    # Streamed, with the server's progress (``return_progress``): the
     # read is said while it runs (``say_warming``), and how much of it was
     # not cached comes from the server's own count. Its extras replace the
     # model's own (a shallow merge), so they are sent whole, on the slot
     # that is saved.
     settings: dict[str, Any] = {"max_tokens": 1}
     if engine is not None:
-        settings["extra_body"] = {"id_slot": 0, "return_progress": True}
+        settings["extra_body"] = {**_server_extras(provider), "id_slot": 0}
     seen = watch_prefill()
     saying = asyncio.create_task(say_warming(model, seen))
     try:

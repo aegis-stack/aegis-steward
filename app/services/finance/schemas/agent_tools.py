@@ -25,6 +25,7 @@ class TransactionRow(TypedDict):
     category_id: int | None
     uncategorized: bool
     account: str | None
+    account_id: int | None  # what accounts() calls it
     tags: list[str]
     memo: str | None
     transfer: bool
@@ -54,6 +55,14 @@ class TransactionsSummary(TypedDict):
     by_category_usd: NotRequired[dict[str, str]]
     by_month_cents: dict[str, int]  # "YYYY-MM": spending, oldest first
     by_month_usd: NotRequired[dict[str, str]]
+    income_by_payee_cents: dict[str, int]  # income, biggest first
+    income_by_payee_usd: NotRequired[dict[str, str]]
+    income_by_category_cents: dict[str, int]
+    income_by_category_usd: NotRequired[dict[str, str]]
+    by_tag_cents: dict[str, int]  # spending per tag; a row counts under each
+    by_tag_usd: NotRequired[dict[str, str]]
+    income_by_tag_cents: dict[str, int]
+    income_by_tag_usd: NotRequired[dict[str, str]]
     not_in_spending: dict[str, int]  # rows counted as something else: how many
 
 

@@ -11,6 +11,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 import pytest
 
 from app.services.ai.domains.chat import warm
+from app.services.ai.domains.llm.model_factory import _server_extras
 from app.services.ai.domains.llm.waiting import Prefill, warming
 from app.services.ai.models import AIProvider
 
@@ -83,10 +84,13 @@ async def test_a_freshly_loaded_model_gets_the_saved_read_then_keeps_a_new_one(
         ("save", MODEL, "inkling_q4.bin"),
     ]
     # One model call, one token long, on the slot that is saved, saying
-    # how far it is through the read.
-    assert sent == [
-        {"max_tokens": 1, "extra_body": {"id_slot": 0, "return_progress": True}}
-    ]
+    # how far it is through the read: the server's own extras, whole (a
+    # per-run extra_body replaces the model's), with the slot.
+    [one] = sent
+    assert one["max_tokens"] == 1
+    assert one["extra_body"]["id_slot"] == 0
+    assert one["extra_body"]["return_progress"] is True
+    assert one["extra_body"].keys() >= _server_extras(AIProvider.LLAMACPP).keys()
 
 
 async def test_a_model_in_memory_keeps_its_cache_and_a_warm_read_is_not_saved(

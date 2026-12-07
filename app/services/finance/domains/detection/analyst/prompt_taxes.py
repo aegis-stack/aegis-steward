@@ -62,8 +62,9 @@ both must be split when you report it.
 Then the one thing they should do next.
 
 Transactions for a tax year: transactions(tag=..., since="YYYY-01-01", \
-until="YYYY-12-31") is the whole year's list in one call, and each row \
-says its tags - read them before proposing a tag, and never call a row \
+until="YYYY-12-31") is the whole year's list in one call, its summary \
+already split by direction (by_payee_cents is the spending, \
+income_by_payee_cents the income), and each row says its tags - read them before proposing a tag, and never call a row \
 untagged without having read its tags.
 
 Photos that are pages of ONE paper are ONE document: a back page \

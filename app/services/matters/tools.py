@@ -18,7 +18,7 @@ matter adds change types, not tools.
 from __future__ import annotations
 
 from app.core.db import get_async_session
-from app.core.formatting import iso_date
+from app.core.formatting import iso_date, row_matches
 from app.core.tools import register_tool
 from app.services.ai.service import document_text
 from app.services.documents.domains.extraction.dispatch import (
@@ -162,6 +162,48 @@ async def matters(status: str = "open") -> shapes.Matters:
                 }
             )
     return {"matters": rows}
+
+
+async def matter(case: int | str) -> shapes.WholeMatter | shapes.NotFound:
+    """One case, whole, in one call: "tell me about the Medicaid renewal".
+
+    Args:
+        case: Its id, or words from its title, kind or reference
+            ("medicaid", "root canal").
+
+    Returns 'matter' (its `matters` row), 'asks' ({'open', 'total'}: the
+    ITEMS asked for - the row's 'requests' counts letters), 'requests'
+    (every letter on it with its items, as `requests` gives them),
+    'documents' (its paper, as `documents` lists it) and 'facts' (as
+    `facts` gives them). Words that match no case, or more than one,
+    return an 'error' naming the cases there are.
+    """
+    rows = (await matters(status="all"))["matters"]
+    if isinstance(case, int):
+        found = [row for row in rows if row["id"] == case]
+    else:
+        found = [
+            row
+            for row in rows
+            if row_matches(case, (row["title"], row["kind"], row["reference"]))
+        ]
+    if len(found) != 1:
+        named = ", ".join(f"{row['title']} ({row['id']})" for row in found or rows)
+        return {"error": f"{len(found)} cases match {case!r}: {named}"}
+    row = found[0]
+    asked = (await requests(matter_id=row["id"], outstanding=False))["requests"]
+    return {
+        "matter": row,
+        "asks": {
+            "open": sum(
+                r["total"] - r["settled"] for r in asked if r["status"] == "open"
+            ),
+            "total": sum(r["total"] for r in asked),
+        },
+        "requests": asked,
+        "documents": (await documents(matter_id=row["id"]))["documents"],
+        "facts": (await facts(matter_id=row["id"]))["facts"],
+    }
 
 
 async def requests(
@@ -392,98 +434,14 @@ register_tool(
 )
 
 
-async def look_up_contact(
-    name: str, domains: list[str], party_id: int | None = None
-) -> shapes.WebLookup | shapes.NotFound:
-    """Confirm an organization's website by FETCHING it, then read it.
-
-    You supply the candidate domains you believe - "deltadentalins.com",
-    "deltadental.com" - and the app decides. It fetches each over https
-    and accepts one only if the organization's name is actually on the
-    page. A parked domain, a 404 and a redirect onto somebody else's
-    host all confirm NOTHING.
-
-    Returns {'confirmed': domain or None, 'offers': [...]}. Each offer
-    carries 'field', 'value', the 'url' it was read at and its 'source';
-    labelled ones also carry 'label'. Propose contact.amend with those,
-    putting each offer's 'source' in 'sources' exactly as given.
-
-    ALWAYS pass party_id when the contact exists. The page is then
-    checked against the address or phone already on the record - a
-    postcode, a number - so "mentions their name" becomes "is the one in
-    Lakeside". There is more than one organization with most names, and
-    a directory listing carries a name more prominently than a home page
-    does. With an empty record there is nothing to check against and the
-    weaker name test stands; say so when that happens.
-
-    NEVER report a domain this did not confirm, and never propose a
-    value it did not return. When 'confirmed' is None, say plainly that
-    nothing could be verified - a guess offered with a hedge is read as
-    a fact by the next person to open the record. At most four
-    candidates are tried, so put your best first. When none confirms and
-    search is on, the app searches the name and verifies those the same
-    way; 'found_by' is then "search", and you say the domain came from
-    a web search, not from their own paper.
-    """
-    from app.services.matters.domain_lookup import on_record, web_offers
-
-    known: set[str] = set()
-    if party_id is not None:
-        async with get_async_session() as db:
-            try:
-                party = await PartyService(db).require(party_id)
-            except ValueError as e:
-                return {"error": str(e)}
-        known = on_record(party.contact)
-
-    return {
-        **await web_offers(name, list(domains or []), known),
-        "corroborated_against": sorted(known),
-    }
-
-
-register_tool(
-    "look_up_contact",
-    look_up_contact,
-    description="Confirm an organization's website by fetching it, and read it",
-    effect="read",
-    replace=True,
-)
-
-
-async def contact_details(party_id: int) -> shapes.ContactDetails | shapes.NotFound:
-    """How to reach a party, read off the paper already filed against them.
-
-    Returns {'party_id', 'name', 'offers'}: each offer carries 'field'
-    (address/phone/email/website), 'value', and the 'document_id' and
-    'page' it was READ FROM. Only fields the contact record is missing
-    are offered; a field already filled in is never re-proposed.
-
-    Patterns, not a model - so a page that says nothing offers nothing,
-    and an offer you get is one the paper actually printed. Propose
-    contact.amend with these, putting the document and page in
-    'sources' so the card cites the line. Never propose a value this
-    did not return: a contact detail you remember is not one you read.
-    """
-    from app.services.matters.lookup import contact_details as read_details
-
-    async with get_async_session() as db:
-        try:
-            party = await PartyService(db).require(party_id)
-        except ValueError as e:
-            return {"error": str(e)}
-        offers = await read_details(db, party_id)
-    return {"party_id": party_id, "name": party.name, "offers": offers}
-
-
 for name, func, description in (
-    (
-        "contact_details",
-        contact_details,
-        "Reach fields for a contact, read off their own filed paper",
-    ),
     ("parties", parties, "The people and organizations a matter involves, with ids"),
     ("matters", matters, "Cases, who is in them, and what is outstanding on each"),
+    (
+        "matter",
+        matter,
+        "One case by name or id: its letters and asks, papers and facts",
+    ),
     (
         "requests",
         requests,
@@ -497,3 +455,7 @@ for name, func, description in (
     ),
 ):
     register_tool(name, func, description=description, effect="read", replace=True)
+
+# How to reach a contact lives in its own module; importing it here keeps
+# "import tools" the one line that registers the whole case surface.
+from app.services.matters import contact_tools  # noqa: E402,F401
