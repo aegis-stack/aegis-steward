@@ -46,7 +46,8 @@ POLICY = "; ".join(
         # here); a live call's SDP goes through our server, and WebRTC media
         # is not CSP's to govern.
         "connect-src 'self'",
-        "media-src 'self'",
+        # blob: a line voice.js fetched whole and plays from memory.
+        "media-src 'self' blob:",
         "object-src 'self'",  # the PDF <object>
         "frame-ancestors 'self'",
         "base-uri 'self'",

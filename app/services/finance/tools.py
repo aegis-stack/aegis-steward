@@ -310,24 +310,28 @@ async def transactions(
     "Tax Related" is one call), ``category`` a category's name, whole or
     its last part ("Groceries": a month of it is one call), ``account_ids``
     accounts' ids from ``accounts`` (a brokerage's year is one call).
-    Returns 'total' (how many match) and
-    'transactions' - id, date, payee, amount_cents, category,
-    category_id, uncategorized (no category, or a catch-all bucket), tags,
-    account, memo, transfer, counts_as, pending, bill_id - newest first,
-    capped at ``limit``. 'summary' is what EVERY match adds up to, however
-    few rows come back: spending (charges less credits), income, spending
-    by payee, by category, by tag and by month (oldest first), and income
-    by payee, by category and by tag - a year's tags are one call, never
-    counted over the rows handed back. "What did
+    Returns 'total' (how many match) and 'transactions' - id, date, payee,
+    amount_cents, category, category_id, uncategorized (no category, or a
+    catch-all bucket), tags, account, memo, transfer, counts_as, pending,
+    bill_id - newest first, capped at ``limit``. 'summary' is what EVERY
+    match adds up to, however few rows come back: spending (charges less
+    credits), income, spending by payee, by category, by tag and by month
+    (oldest first), and income by payee, by category and by tag. "What did
     groceries cost last month?", "the top five categories this year" and
-    "a chart of World Anvil by month" are each ONE script:
+    "a chart of World Anvil by month" are each ONE script, card and all:
 
-        found = await transactions(category="Groceries", since=..., until=...)
-        print(found["summary"])
+        s = (await transactions(payee="World Anvil", since=...))["summary"]
+        print(s["spending_usd"], s["by_month_usd"])  # what you say
+        await draw_card(kind="trend", payload={"title": ..., "measure": "spending",
+            "rows": [{"date": f"{m}-01", "value": c} for m, c in s["by_month_cents"].items()]})
 
-    and the answer is in what it prints: never sum or group the rows in a
-    second run, never split a window into halves, and never total a payee
-    yourself. Raise ``limit`` only to READ more rows.
+    and the answer is in what it prints: print the ``*_usd`` figures you
+    will say (a printed ``*_cents`` 40500 was said as forty dollars; it is
+    $405), never sum or group the rows in a second run, never split a
+    window into halves, and never total a payee yourself. Asked where a
+    KIND of spending goes ("the place the kids' toys come from"), filter
+    by that ``category`` first: its 'by_payee_usd' names the places. Raise
+    ``limit`` only to READ more rows.
     'counts_as' is what every total counts it as: income, spending (signed:
     a credit here lowers spending by its amount, whatever its payee), unfiled,
     transfer, split (by its lines) or not counted. Total by it, not by sign.
@@ -342,11 +346,9 @@ async def transactions(
     is fixed by recategorizing it to a spending category, which clears
     the flag - unless it is paired with a deposit on another account.
 
-    Narrow by the question's payee, amount or date: matching a receipt
-    to a charge used to mean pulling months of rows into the sandbox and
-    filtering in Python, which is slow, easy to get wrong, and pulled
-    two years of rows to find three. ``ledger`` is the month-by-month
-    SHAPE of cash flow; this is the rows and their figures.
+    Narrow by the question's payee, amount or date, never by filtering
+    pulled rows in Python (two years of rows pulled to find three).
+    ``ledger`` is the month-by-month SHAPE of cash flow; this is the rows.
     """
     from app.services.finance.service import FinanceService
 

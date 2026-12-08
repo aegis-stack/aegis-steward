@@ -25,6 +25,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
 from app.components.web_frontend import overseer_ai_voice  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.services.ai.domains.voice import profiles  # noqa: E402
+from app.services.ai.domains.voice.delivery import IGNORED_NOTE  # noqa: E402
 from app.services.ai.models.voice import VoiceProfile  # noqa: E402
 from tests._voice_catalog import keep_voice_settings, only_profile  # noqa: E402
 from tests.web.dom import one, row_text, select, text, triggers  # noqa: E402
@@ -73,7 +74,8 @@ def _rows(html: str, kind: str) -> list[Any]:
 
 
 def _row(html: str, kind: str, name: str) -> Any:
-    [found] = [r for r in _rows(html, kind) if name in text(r)]
+    # A word of its own: "Kore" is in "Korean" (a Qwen voice's language).
+    [found] = [r for r in _rows(html, kind) if name in text(r).split()]
     return found
 
 
@@ -116,11 +118,13 @@ async def test_the_speech_servers_rows_lead_to_its_own_page(
 
     url = "http://localhost:8880/v1"
     monkeypatch.setattr(settings, "SPEECH_BASE_URL", url)
-    monkeypatch.setattr(library, "TRIED", {"gemini", server.PREFIX + url})
+    monkeypatch.setattr(library, "TRIED", {"gemini", server.SERVER.prefix + url})
 
     html = _voice(client)
 
-    served = select(html, f'{ROWS}[data-facet-provider="{server.PROVIDER_ID}"]')
+    served = select(
+        html, f'{ROWS}[data-facet-provider="{server.SERVER.provider.value}"]'
+    )
     assert served
     for row in served:
         link = one(row, "a[data-speech-page]")
@@ -462,7 +466,7 @@ async def test_delivery_says_the_model_and_when_it_ignores_the_choices(
     )
 
     assert "tts-1" in text(one(html, "[data-voice-chosen]"))
-    one(html, "[data-voice-ignores]")
+    assert text(one(html, "[data-voice-ignores]")).endswith(IGNORED_NOTE)
     one(html, "input[type=hidden][name=model][value=tts-1]")  # carried
 
 
@@ -582,6 +586,13 @@ def _ticked(html: str, name: str) -> list[str]:
 
 
 @pytest.fixture
+def served(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both speech servers you run set up, at addresses of their own."""
+    monkeypatch.setattr(settings, "SPEECH_BASE_URL", "http://server:8880/v1")
+    monkeypatch.setattr(settings, "MLX_AUDIO_BASE_URL", "http://server:8881/v1")
+
+
+@pytest.fixture
 def heard(monkeypatch: pytest.MonkeyPatch) -> None:
     """Both providers' voices can be heard."""
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "set")
@@ -620,6 +631,20 @@ async def test_the_filters_narrow_and_a_cleared_one_stays_cleared(
     assert "onyx" in _cards(men) and "marin" not in _cards(men)
     assert {"marin", "Kore"} <= set(_cards(every))
     assert not _ticked(every, "gender")
+
+
+@pytest.mark.usefixtures("served")
+async def test_an_accent_the_provider_leaves_no_voice_of_is_let_go(
+    client: TestClient, hers: VoiceProfile, heard: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """British ticked on Kokoro, then the provider changed to one with no
+    British voice: the accent is no longer offered, so it no longer
+    narrows (it would empty the list with nothing ticked to clear)."""
+    html = _editor(
+        client, hers, filtered="1", provider="mlx_audio", accent_of="British"
+    )
+
+    assert "mlx_audio:serena" in _cards(html)
 
 
 # Each step reads the call setup once (as each request does); the
@@ -714,16 +739,37 @@ async def test_each_voice_shows_its_providers_mark(
     assert chosen.get("src").endswith("/icons/openai")
 
 
+@pytest.mark.usefixtures("served")
 async def test_a_voice_a_server_of_yours_speaks_wears_the_mark_it_ships_with(
     client: TestClient, hers: VoiceProfile, heard: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Kokoro-FastAPI has no catalog org to hold a mark: its own ships with
     the app."""
-    monkeypatch.setattr(settings, "SPEECH_BASE_URL", "http://server:8880/v1")
     html = _editor(client, hers, filtered="1", provider="local_server")
 
     heart = one(html, '[data-voice-card="local_server:af_heart"] img')
     assert heart.get("src").startswith("/static/marks/kokoro.png")
+
+
+@pytest.mark.usefixtures("served")
+async def test_qwens_voices_wear_qwens_catalog_mark(
+    client: TestClient, hers: VoiceProfile, heard: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """mlx-audio speaks Qwen's voices: they wear the mark the catalog holds
+    for Qwen, as OpenAI's wear OpenAI's."""
+    from app.services.ai.domains.voice import design
+    from app.services.ai.domains.voice.models import TTS_ORGS, TTSProvider
+
+    qwen = TTS_ORGS[TTSProvider.MLX_AUDIO]
+
+    async def marks(db: Any, orgs: Any) -> dict[str, str]:
+        return {qwen: "iVBORw0KGgo="}
+
+    monkeypatch.setattr(design, "org_icons", marks)
+    html = _editor(client, hers, filtered="1", provider="mlx_audio")
+
+    serena = one(html, '[data-voice-card="mlx_audio:serena"] img')
+    assert serena.get("src").endswith(f"/icons/{qwen}")
 
 
 async def test_each_voice_plays_on_the_model_picked(
@@ -738,3 +784,42 @@ async def test_each_voice_plays_on_the_model_picked(
 
     puck = one(html, '[data-voice-card="Puck"] [data-speak]').get("data-speak")
     assert puck.endswith("/Puck?model=gemini-3.8-flash-lite-tts")
+
+
+@pytest.mark.usefixtures("served")
+@pytest.mark.queryspy(allow_n_plus_one=True)  # two editors, one after the other
+async def test_a_kokoro_voice_offers_blend_rows_and_others_do_not(
+    client: TestClient, hers: VoiceProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Kokoro voice is mixed on the Voice step: a row per part, its weight
+    and a remove, and a "+ Blend" on each other Kokoro voice the filters
+    leave; a voice that cannot blend has none of it."""
+    blend = "local_server:bf_emma(2)+af_heart"
+    html = _editor(client, hers, voice=blend, filtered="1", provider="local_server")
+    qwen = _editor(client, hers, voice="mlx_audio:serena")
+
+    rows = select(html, "[data-voice-blend] [data-blend-part]")
+    assert [one(r, "input[type=hidden]").get("value") for r in rows] == [
+        "bf_emma",
+        "af_heart",
+    ]
+    assert one(rows[0], "input[name=weight0]").get("value") == "2"
+    assert one(rows[1], "button[name=blend_drop]").get("value") == "1"
+    assert one(html, "input[name=blend_of]").get("value") == blend
+    add = one(html, '[data-voice-card="local_server:af_sky"] button[name=blend_add]')
+    assert add.get("value") == "local_server:af_sky"
+    assert not select(
+        html, '[data-voice-card="local_server:af_heart"] [name=blend_add]'
+    )
+    assert not select(qwen, "[data-voice-blend], button[name=blend_add]")
+
+
+@pytest.mark.queryspy(allow_n_plus_one=True)  # two editors, one after the other
+async def test_a_kokoro_voice_can_be_cloned_on_qwen(
+    client: TestClient, hers: VoiceProfile
+) -> None:
+    html = _editor(client, hers, voice="local_server:bf_lily")
+    qwen = _editor(client, hers, voice="mlx_audio:serena")
+
+    assert one(html, "[data-voice-chosen] button[name=clone]").get("value") == "1"
+    assert not select(qwen, "button[name=clone]")

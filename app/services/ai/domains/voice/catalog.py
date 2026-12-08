@@ -227,7 +227,7 @@ _TTS_VOICES += [
     )
     for name, (gender, tone) in _GEMINI_VOICES.items()
 ]
-_TTS_PROVIDERS += [server.PROVIDER]
+_TTS_PROVIDERS += server.PROVIDERS
 _TTS_MODELS += server.MODELS
 _TTS_VOICES += server.VOICES
 

@@ -381,3 +381,17 @@ class TestTheWait:
         self, async_db_session: AsyncSession
     ) -> None:
         assert await live_engines.first_word_ms(async_db_session, "qwen3.8:27b") is None
+
+
+@pytest.mark.parametrize(
+    ("vendor", "key"),
+    [("splash", None), ("ollama", None), ("openai", "OPENAI_API_KEY")],
+)
+def test_a_live_engine_on_this_machine_needs_no_key(
+    vendor: str, key: str | None
+) -> None:
+    """Splash and Ollama serve here: their rows read "SPLASH_API_KEY
+    missing" though nothing asks one of them for it."""
+    from app.services.ai.domains.voice.overview import _vendor_key
+
+    assert _vendor_key(vendor) == key

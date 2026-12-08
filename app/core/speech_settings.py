@@ -102,6 +102,9 @@ class SpeechServerSettings(InferenceEngineSettings):
     SPEECH_HOST_PORT: int | None = None
     # A Kokoro-FastAPI checkout on the host, for ``make kokoro``.
     SPEECH_SERVER_DIR: str = "~/Kokoro-FastAPI"
+    # mlx-audio serving Qwen3-TTS beside it, on the host alone (Metal: no
+    # container), started by ``make mlx-audio``. None for none.
+    MLX_AUDIO_BASE_URL: str | None = "http://host.docker.internal:8881/v1"
     # A hearing server you run: any OpenAI-compatible transcription server
     # (``/v1/audio/transcriptions``: speaches, ``inference[speaches]``), heard
     # as the call setup's Hears lists it while it answers. None for none;

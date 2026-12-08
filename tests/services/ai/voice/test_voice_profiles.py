@@ -14,7 +14,12 @@ import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services.ai.domains.voice import profiles
+from app.services.ai.domains.voice.models import DEFAULT_TTS_MODELS, TTSProvider
+from app.services.ai.domains.voice.tts.server import QWEN_BASE, QWEN_CUSTOM, clone_of
 from app.services.ai.models.voice import CallSetup, VoiceProfile
+
+CUSTOM = QWEN_CUSTOM
+CLONED = clone_of("local_server:bf_lily") or ""
 
 
 def _settings(**overrides: Any) -> SimpleNamespace:
@@ -27,6 +32,7 @@ def _settings(**overrides: Any) -> SimpleNamespace:
         "TTS_VOICES": {},
         "TTS_SPEED": 1.2,
         "TTS_INSTRUCTIONS": "Voice Affect: Warm.",
+        "TTS_DELIVERY": None,
         "VOICE_REPLY": "live",
         "VOICE_WORKING_SOUND": "typing",
         "VOICE_LIVE_IDLE_SECONDS": 30,
@@ -297,3 +303,49 @@ async def test_a_model_the_hearing_server_listed_can_be_picked_on_the_form(
     assert speaking.WHISPER in {c["id"] for c in profiles.form_choices()["stt_model"]}
     _, errors = profiles.parse_form({"stt_model": speaking.WHISPER})
     assert not [e for e in errors if e.startswith("stt model")]
+
+
+@pytest.mark.parametrize(
+    ("voice", "model", "spoken"),
+    [
+        # A clone is spoken only on Base, whatever model the setup is on.
+        (CLONED, CUSTOM, QWEN_BASE),
+        # A speaker, which Base cannot say: the provider's own model.
+        ("mlx_audio:serena", QWEN_BASE, DEFAULT_TTS_MODELS[TTSProvider.MLX_AUDIO]),
+        ("mlx_audio:serena", CUSTOM, CUSTOM),  # kept where it speaks the voice
+    ],
+)
+def test_a_profile_speaks_on_a_model_that_speaks_its_voice(
+    voice: str, model: str, spoken: str
+) -> None:
+    """The model in use is kept where it speaks the voice; else the voice's
+    own: a provider's models need not share their voices."""
+    from app.core.config import settings
+    from app.services.ai.domains.voice.tts.config import get_tts_config
+
+    profile = VoiceProfile(name="Her", voices={"mlx_audio": voice})
+    on = settings.model_copy(update={"TTS_PROVIDER": "mlx_audio", "TTS_MODEL": model})
+
+    assert get_tts_config(profiles.settings_for(profile, on)).get_model() == spoken
+
+
+def test_applying_a_profile_leaves_the_setups_model_be() -> None:
+    """The model is the call setup's: a profile whose voice another model
+    speaks is said on that one without the setup's model being moved (it
+    drifted from the row, and the next profile inherited it)."""
+    from app.core.config import settings
+
+    on = settings.model_copy(update={"TTS_PROVIDER": "mlx_audio", "TTS_MODEL": CUSTOM})
+    her = VoiceProfile(name="Her", voices={"mlx_audio": CLONED})
+    profiles.apply(her, on, SimpleNamespace())
+
+    assert on.TTS_MODEL == CUSTOM
+
+
+def test_a_profile_brings_how_she_words_things_onto_the_settings() -> None:
+    """A call reads her wording off the settings sounding as her."""
+    from app.core.config import settings
+
+    her = VoiceProfile(name="Her", voices={}, tts_delivery={"writes": "british"})
+
+    assert profiles.settings_for(her, settings).TTS_DELIVERY == {"writes": "british"}

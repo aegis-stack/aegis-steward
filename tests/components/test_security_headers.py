@@ -83,6 +83,17 @@ class TestScriptPolicy:
         assert policy["base-uri"] == "'self'"
         assert policy["form-action"] == "'self'"
 
+    def test_a_voice_plays_from_the_blob_it_was_fetched_into(
+        self, client: TestClient
+    ) -> None:
+        """voice.js fetches a line whole and plays it from a blob: URL; with
+        media from this origin only, every Listen said "This audio could not
+        be played"."""
+        response = client.get("/html")
+        policy = directives(response.headers["content-security-policy"])
+
+        assert policy["media-src"] == "'self' blob:"
+
     def test_every_request_gets_a_fresh_nonce(self, client: TestClient) -> None:
         first = client.get("/html").headers["content-security-policy"]
         assert client.get("/html").headers["content-security-policy"] != first

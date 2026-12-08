@@ -273,15 +273,20 @@ def _no_background_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _no_speech_server(monkeypatch: pytest.MonkeyPatch) -> None:
     """No speech, hearing or embeddings server (SPEECH_BASE_URL,
-    HEARING_BASE_URL, EMBEDDINGS_BASE_URL, which inference[kokoro_fastapi],
+    MLX_AUDIO_BASE_URL, HEARING_BASE_URL, EMBEDDINGS_BASE_URL, which
+    inference[kokoro_fastapi],
     inference[speaches] and inference[embeddings] or ``.env`` set): one
     reached from a test would be the dev stack's. A test that needs one sets
     its own address."""
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "SPEECH_BASE_URL", None)
-    monkeypatch.setattr(settings, "HEARING_BASE_URL", None)
-    monkeypatch.setattr(settings, "EMBEDDINGS_BASE_URL", None)
+    for setting in (
+        "SPEECH_BASE_URL",
+        "MLX_AUDIO_BASE_URL",
+        "HEARING_BASE_URL",
+        "EMBEDDINGS_BASE_URL",
+    ):
+        monkeypatch.setattr(settings, setting, None)
 
 
 @pytest.fixture(autouse=True)

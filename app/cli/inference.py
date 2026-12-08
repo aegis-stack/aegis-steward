@@ -19,6 +19,8 @@ Inference and the inference API:
   (``make splash``).
 - ``inference kokoro`` - Kokoro-FastAPI served from its checkout, here
   (``make kokoro``).
+- ``inference mlx-audio`` - mlx-audio, which speaks Qwen3-TTS, here
+  (``make mlx-audio``).
 """
 
 import asyncio
@@ -276,3 +278,20 @@ async def kokoro() -> None:
     theme.good(f"{folder / argv[-1]} on port {port}")
     os.chdir(folder)
     os.execvpe(argv[0], argv, env)
+
+
+# mlx-audio's server, taking a clone's clip inline (the script says why).
+MLX_AUDIO_HOST = Path(__file__).parents[2] / "scripts" / "mlx_audio_host.py"
+
+
+@app.command("mlx-audio")
+async def mlx_audio() -> None:
+    """Serve mlx-audio on this machine (make mlx-audio): this process
+    becomes its server on MLX_AUDIO_BASE_URL's port, run by ``uvx`` on the
+    Python its wheels are built for; it loads Qwen3-TTS (downloaded at the
+    first line) when a line is first asked of it. Ctrl-C stops it."""
+    url = speech_server.reach(settings, "MLX_AUDIO_BASE_URL") or ""
+    default = type(settings).model_fields["MLX_AUDIO_BASE_URL"].default
+    port = urlsplit(url).port or urlsplit(default).port
+    argv = ["uvx", "--python", "3.12", "--from", "mlx-audio[server]", "python"]
+    _become([*argv, str(MLX_AUDIO_HOST), "--port", str(port)], "brew install uv")
