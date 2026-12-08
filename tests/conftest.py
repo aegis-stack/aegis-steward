@@ -229,6 +229,16 @@ def card_tools() -> Generator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _fresh_pronunciations(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test starts from the seeded list, as a process with no table
+    read: a test that loads or edits the rows cannot leak them."""
+    from app.services.ai.domains.voice import spoken
+
+    monkeypatch.setattr(spoken, "_said", {})
+    spoken.use(spoken.SEEDED)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_system_status_cache():
     """No test sees another test's cached system-status walk."""
     from app.services.system.health import invalidate_status_cache

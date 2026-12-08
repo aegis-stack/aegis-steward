@@ -9,6 +9,7 @@ from app.core.time import utcnow
 from app.services.ai.models.answer_length import (
     DEFAULT_ANSWER_LENGTH,
     DEFAULT_CALL_LENGTH,
+    LENGTH_KEY,
 )
 
 from ..llm.llm_deployment import LLMDeployment
@@ -58,8 +59,16 @@ class Agent(SQLModel, table=True):
     # capability grant, deliberately DB-driven like tool attachments.
     code_mode: bool = Field(default=False)
     # How long she answers, typed and on a call.
-    answer_length: str = Field(default=DEFAULT_ANSWER_LENGTH, max_length=16)
-    call_length: str = Field(default=DEFAULT_CALL_LENGTH, max_length=16)
+    answer_length: str = Field(
+        default=DEFAULT_ANSWER_LENGTH,
+        max_length=LENGTH_KEY,
+        foreign_key="answer_length.key",
+    )
+    call_length: str = Field(
+        default=DEFAULT_CALL_LENGTH,
+        max_length=LENGTH_KEY,
+        foreign_key="answer_length.key",
+    )
     # The agent this one extends, one level deep: its section goes in front
     # of the parent's prompt, and tools, context modules and knowledge
     # bases come from the parent unless this row names its own. Model,

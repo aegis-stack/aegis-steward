@@ -33,7 +33,8 @@ class VoiceMixin(StreamingMixin):
         and ``surface`` are the caller's, exactly as it would pass them for a
         typed turn; the stack never picks one. ``transcription_hint`` spells
         names the STT model cannot guess. ``voice_mode`` returns the answer
-        as plain spoken sentences; ``return_audio`` also synthesizes them.
+        as plain spoken sentences, said aloud (``AgentConfig.heard``);
+        ``return_audio`` also synthesizes them.
         Audio is not stored, and STT/TTS usage is recorded against
         ``user_id``.
 
@@ -56,6 +57,7 @@ class VoiceMixin(StreamingMixin):
                 owner_user_id=owner_user_id,
                 agent_slug=agent_slug,
                 surface=surface,
+                heard=voice_mode or return_audio,
             )
             full_response = response.content
             voice_response = (

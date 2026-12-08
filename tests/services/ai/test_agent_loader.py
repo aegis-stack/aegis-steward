@@ -15,7 +15,9 @@ from app.services.ai.domains.chat.agent_loader import (
     invalidate_agent_cache,
     resolve_agent,
 )
+from app.services.ai.domains.chat.prompts import length_section
 from app.services.ai.models import Agent, AgentTool, Tool
+from app.services.ai.models.answer_length import RULE, SEEDED, AnswerLength
 from tests._deployments import add_deployment
 
 
@@ -64,7 +66,52 @@ class TestResolveFromDb:
             model_id=None,
             temperature=0.2,
             max_tokens=512,
+            answer_section=length_section(SEEDED, "normal"),
+            call_section=length_section(SEEDED, "brief"),
         )
+
+    def test_the_fallback_answers_at_the_seeded_lengths(self) -> None:
+        """With no row to read (none seeded, or no database at all), the
+        code's agent still closes on how long it answers: the seeds."""
+        from app.services.ai.domains.chat.agent_loader import default_agent_config
+
+        config = default_agent_config()
+
+        assert config.answer_section == length_section(SEEDED, "normal")
+        assert config.heard().answer_section == length_section(SEEDED, "brief")
+
+    async def test_its_lengths_are_the_rows_text(self, session: AsyncSession) -> None:
+        """How long it answers is the ``answer_length`` rows' text, as
+        edited: the code holds only the seeds a new table starts with."""
+        from sqlmodel import col, update
+
+        await _add_agent(session, answer_length="detailed")
+        level = col(AnswerLength.key) == "detailed"
+        await session.exec(update(AnswerLength).where(level).values(text="All of it."))
+        rule = col(AnswerLength.key) == RULE
+        await session.exec(update(AnswerLength).where(rule).values(text="Then stop."))
+        await session.commit()
+
+        config = await resolve_agent("support", session=session)
+
+        assert config.answer_section == length_section(
+            {"detailed": "All of it.", RULE: "Then stop."}, "detailed"
+        )
+
+    async def test_with_no_row_it_still_answers_at_the_rows_lengths(
+        self, session: AsyncSession
+    ) -> None:
+        """The code's fallback agent reads the same rows: an edited length
+        reaches it as it reaches any agent with a row."""
+        from sqlmodel import col, update
+
+        normal = col(AnswerLength.key) == "normal"
+        await session.exec(update(AnswerLength).where(normal).values(text="Say it."))
+        await session.commit()
+
+        config = await resolve_agent("nobody", session=session)
+
+        assert config.answer_section.startswith("## ANSWER LENGTH\n\nSay it.")
 
     async def test_an_agent_on_a_deployment_runs_on_its_model_and_provider(
         self, session: AsyncSession

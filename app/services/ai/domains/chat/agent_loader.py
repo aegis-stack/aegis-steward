@@ -34,13 +34,17 @@ from app.services.ai.domains.chat.chat_kit import ContextProvider, ToolChatAgent
 from app.services.ai.domains.chat.chat_kit.run_code_guard import run_code_guard
 from app.services.ai.domains.chat.code_mode import with_sandbox_rules
 from app.services.ai.domains.chat.module_context import ContextModuleProvider
-from app.services.ai.domains.chat.prompts import get_default_system_prompt
+from app.services.ai.domains.chat.prompts import (
+    get_default_system_prompt,
+    length_section,
+)
 from app.services.ai.domains.chat.tools import resolve_tools
 from app.services.ai.domains.spend.recording import chat_action, record_usage
 from app.services.ai.models.agents import Agent
 from app.services.ai.models.answer_length import (
     DEFAULT_ANSWER_LENGTH,
     DEFAULT_CALL_LENGTH,
+    SEEDED,
 )
 from app.services.ai.models.providers import AIProvider
 
@@ -75,8 +79,9 @@ class AgentConfig:
     context_modules: tuple[str, ...] = ()
     knowledge_base_ids: tuple[str, ...] = ()
     code_mode: bool = False
-    answer_length: str = DEFAULT_ANSWER_LENGTH
-    call_length: str = DEFAULT_CALL_LENGTH
+    # How long it answers (``prompts.length_section``), typed and on a call.
+    answer_section: str = ""
+    call_section: str = ""
     manners: str | None = None
     # The agent this one extends (``_to_config``), None for most.
     extends: str | None = None
@@ -90,20 +95,24 @@ class AgentConfig:
 
     def heard(self) -> AgentConfig:
         """This agent answering at its call length: what it says is heard."""
-        return replace(self, answer_length=self.call_length)
+        return replace(self, answer_section=self.call_section)
 
 
-def default_agent_config() -> AgentConfig:
-    """The in-code default agent - the memory-mode and fallback config.
+def default_agent_config(lengths: dict[str, str] | None = None) -> AgentConfig:
+    """The in-code default agent - the memory-mode and fallback config,
+    answering at ``lengths`` (the rows' text; the seeds' with no table).
 
     Sampling parameters come from settings so a memory-backend project
     keeps its env-driven behavior; the seeded DB row copies these same
     values at generation time.
     """
+    lengths = lengths or SEEDED
     return AgentConfig(
         slug=DEFAULT_AGENT_SLUG,
         name="Assistant",
         system_prompt=get_default_system_prompt(),
+        answer_section=length_section(lengths, DEFAULT_ANSWER_LENGTH),
+        call_section=length_section(lengths, DEFAULT_CALL_LENGTH),
         model_id=None,
         temperature=settings.AI_TEMPERATURE,
         max_tokens=settings.AI_MAX_TOKENS,
@@ -177,7 +186,9 @@ def _tool_names(row: Agent) -> tuple[str, ...]:
     return tuple(t.name for t in row.tools if t.is_active)
 
 
-def _to_config(row: Agent, parent: Agent | None = None) -> AgentConfig:
+def _to_config(
+    row: Agent, parent: Agent | None, lengths: dict[str, str]
+) -> AgentConfig:
     """A row as a config; with ``parent`` (the row it ``extends``), the
     row's section goes FIRST - an instruction at the end of a long prompt
     is the one that gets ignored - and the grants the row leaves empty
@@ -202,8 +213,8 @@ def _to_config(row: Agent, parent: Agent | None = None) -> AgentConfig:
         context_modules=tuple(row.context_modules or base.context_modules),
         knowledge_base_ids=tuple(row.knowledge_base_ids or base.knowledge_base_ids),
         code_mode=row.code_mode,
-        answer_length=row.answer_length,
-        call_length=row.call_length,
+        answer_section=length_section(lengths, row.answer_length),
+        call_section=length_section(lengths, row.call_length),
         extends=row.extends,
     )
 
@@ -230,13 +241,14 @@ async def resolve_agent(
         return cached
 
     row, parent = await queries.agent_and_parent(session, slug)
+    lengths = await queries.answer_lengths(session)
 
     if row is None or not row.is_active:
         logger.warning(
             "Agent not found or inactive; using code default",
             agent_slug=slug,
         )
-        return default_agent_config()
+        return default_agent_config(lengths)
 
     if row.extends and (parent is None or not parent.is_active):
         logger.warning(
@@ -245,7 +257,7 @@ async def resolve_agent(
         parent = None
     elif parent is not None and parent.extends:
         logger.warning("Agent inheritance is one level; not following", agent_slug=slug)
-    config = _to_config(row, parent)
+    config = _to_config(row, parent, lengths)
     _cache[slug] = config
     return config
 

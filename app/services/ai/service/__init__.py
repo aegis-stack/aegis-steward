@@ -59,11 +59,13 @@ if TYPE_CHECKING:
     )
     from app.services.ai.domains.chat.path_card import PathCard
     from app.services.ai.domains.chat.prompts import (
-        ANSWER_LENGTHS,
         DEFAULT_SYSTEM_PROMPT,
         build_system_prompt,
     )
-    from app.services.ai.domains.chat.queries import conversation_stats
+    from app.services.ai.domains.chat.queries import (
+        answer_levels,
+        conversation_stats,
+    )
     from app.services.ai.domains.chat.sentiment import (
         SentimentMix,
         queue_unscored,
@@ -203,8 +205,6 @@ if TYPE_CHECKING:
     from app.services.ai.domains.voice.spoken import (
         Pronunciation,
         pronunciation_list,
-        register_pronunciation,
-        saved_keys,
         to_spoken,
     )
     from app.services.ai.domains.voice.tts.service import unsaid

@@ -16,7 +16,6 @@ from app.core.db import get_async_session
 from app.core.log import logger
 from app.services.ai.domains.chat import queries
 from app.services.ai.domains.chat.agent_loader import invalidate_agent_cache, runs_on
-from app.services.ai.domains.chat.prompts import ANSWER_LENGTHS
 from app.services.ai.models.agents import Agent, AgentPromptChange
 
 
@@ -77,7 +76,11 @@ def seed_agent(session: Session, definition: dict[str, Any]) -> None:
     )
 
 
-def _validate_changes(changes: dict[str, Any]) -> None:
+# An agent's two lengths, each a key of ``answer_length``.
+LENGTH_FIELDS = frozenset({"answer_length", "call_length"})
+
+
+def _validate_changes(changes: dict[str, Any], levels: list[str]) -> None:
     unknown = set(changes) - EDITABLE_FIELDS
     if unknown:
         raise InvalidAgentUpdateError(f"Unknown agent fields: {sorted(unknown)}")
@@ -100,10 +103,10 @@ def _validate_changes(changes: dict[str, Any]) -> None:
             raise InvalidAgentUpdateError("temperature must be between 0.0 and 2.0")
     if "max_tokens" in changes and int(changes["max_tokens"]) <= 0:
         raise InvalidAgentUpdateError("max_tokens must be positive")
-    for length in ("answer_length", "call_length"):
-        if length in changes and changes[length] not in ANSWER_LENGTHS:
+    for length in LENGTH_FIELDS:
+        if length in changes and changes[length] not in levels:
             raise InvalidAgentUpdateError(
-                f"{length} must be one of {', '.join(ANSWER_LENGTHS)}"
+                f"{length} must be one of {', '.join(levels)}"
             )
 
 
@@ -131,7 +134,9 @@ async def update_agent(
                 slug, changes, session=owned_session, source=source, note=note
             )
 
-    _validate_changes(changes)
+    # Only an edit to a length reads what levels there are.
+    asked = LENGTH_FIELDS & changes.keys()
+    _validate_changes(changes, await queries.answer_levels(session) if asked else [])
     agent = await queries.agent_by_slug(session, slug)
     if agent is None or agent.id is None:
         raise AgentNotFoundError(f"Agent '{slug}' not found")

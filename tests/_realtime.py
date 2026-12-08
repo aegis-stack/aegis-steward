@@ -24,6 +24,7 @@ VOICE = b"\x00\x01\x02\x03"
 ENGINE = SimpleNamespace(
     key="gemini-live",
     instructions="## THIS IS A LIVE VOICE CALL",
+    voice_instructions=None,
     max_output_tokens=1_200,
     llm=SimpleNamespace(
         model_id="gemini-3.8-live",

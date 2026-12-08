@@ -73,6 +73,7 @@ class StreamingMixin(ChatMixin):
         subject: str | None = None,
         instructions: str | None = None,
         hand_over: bool = True,
+        heard: bool = False,
         lifted: LiftedTurn | None = None,
     ) -> ConversationMessage:
         """``stream_chat`` run to its end: the reply, with the steps it
@@ -91,6 +92,7 @@ class StreamingMixin(ChatMixin):
             subject=subject,
             instructions=instructions,
             hand_over=hand_over,
+            heard=heard,
             lifted=lifted,
         ):
             if frame.is_final:
@@ -119,6 +121,7 @@ class StreamingMixin(ChatMixin):
         subject: str | None = None,
         instructions: str | None = None,
         hand_over: bool = True,
+        heard: bool = False,
         lifted: LiftedTurn | None = None,
     ) -> AsyncIterator[StreamingMessage]:
         """Stream a chat message with real-time response generation.
@@ -136,6 +139,7 @@ class StreamingMixin(ChatMixin):
             instructions: This turn's manners (a meeting's), over its prompt
             hand_over: Whether naming ``agent_slug`` hands the conversation
                 to it (``held_agent``); a live call's look does not
+            heard: Said aloud (``AgentConfig.heard``)
             lifted: The turn its way in lifted before it (``lift_turn``),
                 in a session of its own: none is held across the answer
 
@@ -163,6 +167,7 @@ class StreamingMixin(ChatMixin):
                 admin=admin,
                 instructions=instructions,
                 hand_over=hand_over,
+                heard=heard,
                 lifted=lifted,
             )
             conversation = setup.conversation

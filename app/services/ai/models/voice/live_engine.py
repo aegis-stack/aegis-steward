@@ -35,6 +35,9 @@ class LiveEngine(SQLModel, table=True):
     # Its own instructions: the live-call section ahead of the voice
     # agent's prompt.
     instructions: str | None = None
+    # What its voice is told, where the engine's voice is a model of its own
+    # (GPT-Live's): how it hands off and takes turns.
+    voice_instructions: str | None = None
     # A hard cap on one spoken reply, where the engine takes one.
     max_output_tokens: int | None = Field(default=None, ge=1)
     is_enabled: bool = True

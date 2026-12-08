@@ -6,10 +6,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from app.core.tools import load_tools
-from app.services.ai.service import (
-    Agent,
-    AgentPromptChange,
-)
+from app.services.ai.service import Agent
 from app.services.finance.domains.detection.analyst.prompts import (
     ANALYST_MAX_TOKENS,
     ANALYST_SYSTEM_PROMPT,
@@ -382,36 +379,6 @@ def _attach_context_modules(
     return added
 
 
-# The heading the seeded catalog sat under, and the heading after it.
-SEEDED_CATALOG = "## PROPOSING CHANGES"
-AFTER_CATALOG = "## MEMORY"
-
-
-def _let_go_of_seeded_catalog(session: Session) -> int:
-    """Strip the catalog a row was seeded with before it became a context
-    module, once, recording it like any prompt change: otherwise every
-    turn would carry the stale copy and the live one. The caller commits.
-    Returns how many rows were trimmed."""
-    trimmed = 0
-    for agent in session.exec(select(Agent).where(Agent.category == "finance")).all():
-        prompt = agent.system_prompt or ""
-        start, end = prompt.find(SEEDED_CATALOG), prompt.find(AFTER_CATALOG)
-        if start < 0 or end < start or agent.id is None:
-            continue
-        agent.system_prompt = prompt[:start] + prompt[end:]
-        session.add(agent)
-        session.add(
-            AgentPromptChange(
-                agent_id=agent.id,
-                system_prompt=agent.system_prompt,
-                source="seed",
-                note="What she may propose is the finance_changes module now",
-            )
-        )
-        trimmed += 1
-    return trimmed
-
-
 def load_finance_agent_fixtures(session: Session) -> dict[str, int]:
     """Seed the finance agents and their context modules, skipping existing
     rows, and never mutating a row that is already there: all of it is
@@ -434,7 +401,6 @@ def load_finance_agent_fixtures(session: Session) -> dict[str, int]:
         # A freshly seeded agent already lists its modules: this only
         # reaches rows that were there before.
         "finance_module_links": _attach_context_modules(session, definitions),
-        "finance_prompt_trims": _let_go_of_seeded_catalog(session),
         "finance_tool_links": attach_tools(
             session, FINANCE_CHAT_AGENT_SLUG, FINANCE_CHAT_TOOL_NAMES
         ),

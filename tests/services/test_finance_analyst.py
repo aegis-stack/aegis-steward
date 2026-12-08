@@ -864,49 +864,19 @@ class TestFixtures:
         assert counts["finance_module_links"] == 3
 
     @pytest.mark.queryspy(threshold=5)  # seeds twice, reads the agent back
-    def test_a_row_seeded_with_the_catalog_lets_go_of_it_once(
-        self, db_session: Session
-    ) -> None:
-        """Before the catalog was a module it was seeded onto the row;
-        left there, every turn would carry it twice. The seed strips it
-        once, recorded, and leaves a row without it alone."""
-        from app.services.ai.service import AgentPromptChange
-        from app.services.finance.domains.detection.analyst.shared import (
-            FINANCE_CHAT_AGENT_SLUG,
-        )
-
-        analyst.load_finance_agent_fixtures(db_session)
-        chat_agent = db_session.exec(
-            select(Agent).where(Agent.slug == FINANCE_CHAT_AGENT_SLUG)
-        ).one()
-        chat_agent.system_prompt = "## ROLE\n\nWho she is.\n\n## PROPOSING CHANGES\n\nold\n\n## MEMORY\n\nRules."
-        db_session.add(chat_agent)
-        db_session.commit()
-
-        counts = analyst.load_finance_agent_fixtures(db_session)
-
-        db_session.refresh(chat_agent)
-        assert (
-            chat_agent.system_prompt == "## ROLE\n\nWho she is.\n\n## MEMORY\n\nRules."
-        )
-        assert counts["finance_prompt_trims"] == 1
-        recorded = db_session.exec(
-            select(AgentPromptChange).where(AgentPromptChange.agent_id == chat_agent.id)
-        ).all()
-        assert [c.source for c in recorded] == ["seed", "seed"]
-        assert (
-            analyst.load_finance_agent_fixtures(db_session)["finance_prompt_trims"] == 0
-        )
-
-    @pytest.mark.queryspy(threshold=5)  # seeds twice, reads the agent back
     def test_an_edited_agent_survives_reseeding(self, db_session: Session) -> None:
         """Both rows are editable from the dashboard; a re-seed must not
-        quietly undo the user's tuning."""
+        quietly undo the user's tuning. The seed once stripped a section
+        from every finance prompt on each boot, edited or not (2026-12-08):
+        whatever the row says, it stays, and nothing is recorded."""
+        from app.services.ai.service import AgentPromptChange
+
         analyst.load_finance_agent_fixtures(db_session)
         agent = db_session.exec(
             select(Agent).where(Agent.slug == analyst.ANALYST_AGENT_SLUG)
         ).one()
-        agent.system_prompt = "Be extremely terse."
+        mine = "Be extremely terse.\n\n## PROPOSING CHANGES\n\nold\n\n## MEMORY"
+        agent.system_prompt = mine
         made = deployment("qwen2.5:7b", "ollama")
         db_session.add(made)
         db_session.flush()
@@ -919,8 +889,12 @@ class TestFixtures:
         reloaded = db_session.exec(
             select(Agent).where(Agent.slug == analyst.ANALYST_AGENT_SLUG)
         ).one()
-        assert reloaded.system_prompt == "Be extremely terse."
+        assert reloaded.system_prompt == mine
         assert reloaded.deployment_id == made.id
+        recorded = db_session.exec(
+            select(AgentPromptChange).where(AgentPromptChange.agent_id == agent.id)
+        ).all()
+        assert [c.source for c in recorded] == ["seed"]
 
 
 class TestFormulaicReport:

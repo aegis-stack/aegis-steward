@@ -431,6 +431,7 @@ def live_router(
                         # The call's agent looks; the thread stays held
                         # with the agent its typed turns answer as.
                         hand_over=False,
+                        heard=True,  # said aloud (``AgentConfig.heard``)
                         surface=bound.surface,
                         attachments=[picture],
                         subject=bound.subject,

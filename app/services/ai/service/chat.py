@@ -124,10 +124,12 @@ class ChatMixin(TurnMixin):
         admin: bool | None = None,
         instructions: str | None = None,
         hand_over: bool = True,
+        heard: bool = False,
         lifted: LiftedTurn | None = None,
     ) -> TurnSetup:
         """Everything a turn needs before the model runs: the agent row
-        (``held_agent``, ``instructions`` closing its prompt), the
+        (``held_agent``, ``instructions`` closing its prompt, ``heard`` as
+        ``AgentConfig.heard``), the
         conversation with the user message added, and the runnable
         ``_build_turn`` makes for it."""
         current = self.config
@@ -154,6 +156,8 @@ class ChatMixin(TurnMixin):
 
         agent_config = await held_agent(conversation, agent_slug, hand_over=hand_over)
         agent_config = agent_config.led_by(instructions)
+        if heard:
+            agent_config = agent_config.heard()
 
         return await self._build_turn(
             conversation,

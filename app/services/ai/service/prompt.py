@@ -13,11 +13,7 @@ from app.core import time
 from app.core.chat_transcript import steps_line
 from app.services.ai.domains.chat.agent_loader import AgentConfig, agent_capabilities
 from app.services.ai.domains.chat.code_mode import with_sandbox_rules
-from app.services.ai.domains.chat.prompts import (
-    answer_length,
-    build_system_prompt,
-    meant,
-)
+from app.services.ai.domains.chat.prompts import build_system_prompt
 from app.services.ai.domains.chat.readings import Reading, format_readings
 
 # Framework-agnostic: the system prompt is built the same way on both,
@@ -145,14 +141,14 @@ class PromptMixin(ContextsMixin):
     """Agent-config overlay and per-request prompt/runtime construction."""
 
     def _agent_persona(self, agent_config: AgentConfig | None) -> str | None:
-        """The agent row's prompt, or None (no agent) for the default. A row
-        still holding ``LEGACY_SYSTEM_PROMPT`` gets the default it meant.
-        In code mode the sandbox's rules follow it, in the prompt's stable
+        """The agent row's prompt, or None (no agent) for the default. In
+        code mode the sandbox's rules follow it, in the prompt's stable
         head, as the chat-kit runtime has them."""
         if agent_config is None:
             return None
-        persona = meant(agent_config.system_prompt)
-        return with_sandbox_rules(persona, code_mode=agent_config.code_mode)
+        return with_sandbox_rules(
+            agent_config.system_prompt, code_mode=agent_config.code_mode
+        )
 
     def _system_prompt_for(
         self,
@@ -185,7 +181,7 @@ class PromptMixin(ContextsMixin):
         # A caller's manners (``AgentConfig.led_by``), then the length: last,
         # so a call or another length reuses the head a typed turn cached.
         manners = agent_config.manners if agent_config else None
-        length = answer_length(agent_config.answer_length) if agent_config else ""
+        length = agent_config.answer_section if agent_config else ""
         system_prompt = "\n\n".join(filter(None, (system_prompt, manners, length)))
 
         # What the ``context`` tool reports: sizes, never the text.

@@ -249,7 +249,7 @@ def _in_use(
             # its vendor's voice of hers.
             if live.chained(engine)
             else speaks_as(live.realtime_model(engine), active),
-            f"reply {used.VOICE_REPLY}",
+            f"mic reply {used.VOICE_REPLY}",
             f"check in {used.VOICE_LIVE_IDLE_SECONDS}s",
         ),
     )
