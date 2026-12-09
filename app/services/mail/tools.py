@@ -6,7 +6,6 @@ assistant cannot disagree about what arrived or what it became. Read-only.
 from __future__ import annotations
 
 from pydantic import BaseModel
-from sqlmodel import Session
 
 from app.core.db import get_async_session
 from app.core.figures import FIGURES
@@ -52,21 +51,6 @@ async def arrivals(days: int = 1) -> Arrivals:
         found = await _arrivals(db, owner_user_id=current_owner_user_id.get())
         mailbox = await mailbox_status(db)
     return Arrivals(mailbox=mailbox, days=found[: max(days, 1)])
-
-
-def load_mail_agent_fixtures(session: Session) -> dict[str, int]:
-    """Grant the default agent, Overseer's chat, the arrivals tool: a
-    registered tool is granted to nobody. Additive, as every seed."""
-    # Here, not at the top: the AI fixtures package loads these seeds.
-    from app.services.ai.fixtures.agent_fixtures import (
-        DEFAULT_AGENT_SLUG,
-        attach_tools,
-    )
-
-    granted = attach_tools(session, DEFAULT_AGENT_SLUG, ["arrivals"])
-    if granted:
-        session.commit()
-    return {"mail_tool_links": granted}
 
 
 register_tool(

@@ -8,8 +8,10 @@ from sqlmodel import Session
 
 from app.services.ai.fixtures.agent_fixtures import load_agent_fixtures
 from app.services.ai.fixtures.llm_fixtures import load_all_llm_fixtures
-from app.services.finance.service import load_finance_agent_fixtures
-from app.services.mail.tools import load_mail_agent_fixtures
+from app.services.finance.service import (
+    context_module_definitions,
+    finance_agent_definitions,
+)
 
 
 def load_agent_registry_fixtures(session: Session) -> dict[str, int]:
@@ -19,15 +21,12 @@ def load_agent_registry_fixtures(session: Session) -> dict[str, int]:
     LLM catalog fixtures are a much larger static seed and belong to their
     own (rarer) path.
     """
-    counts = load_agent_fixtures(session)
-
-    # Service-owned agents seed alongside the default one: a project that has
-    # the finance service gets its analyst without a second seeding step.
-    counts.update(load_finance_agent_fixtures(session))
-
-    counts.update(load_mail_agent_fixtures(session))
-
-    return counts
+    # Service-owned agents and modules seed with the built-in ones, in one
+    # lookup each: a project that has the finance service gets its analyst
+    # without a second seeding step.
+    return load_agent_fixtures(
+        session, finance_agent_definitions(), context_module_definitions()
+    )
 
 
 def load_all_ai_fixtures(session: Session) -> dict[str, int]:

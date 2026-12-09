@@ -145,7 +145,8 @@ btn btn-outline {{ {"sm": "btn-sm", "xs": "btn-xs"}[size] }} {{ tones.get(tone, 
    top ticks every option, or clears them when all are ticked, and the form
    refreshes as for any tick. ``exclude`` (not None) adds an "All but
    these" switch posting ``exclude=<name>``, outside what that button
-   ticks. #}
+   ticks. Its ticks outlive a swap of the same ``id`` (``hx-preserve``),
+   so a record's own checklist names the record in its id. #}
 {% macro checklist(id, name, label, options, exclude=None) %}
 {% set ticked = options|selectattr("checked")|list|length %}
 <details id="{{ id }}" data-checklist hx-preserve class="relative" @click.outside="$el.removeAttribute('open')"

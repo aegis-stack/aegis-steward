@@ -21,6 +21,7 @@ from app.services.ai.domains.chat import module_context
 from app.services.ai.domains.chat.agent_loader import invalidate_agent_cache
 from app.services.ai.domains.llm.config import AIServiceConfig
 from app.services.ai.domains.llm.providers import ProviderError, model_for
+from app.services.ai.fixtures import load_agent_registry_fixtures
 from app.services.ai.models import AIProvider
 from app.services.finance.domains.detection import analyst
 from app.services.finance.domains.detection.analyst.deep_dive import run_deep_dive
@@ -479,7 +480,7 @@ class TestSchedulerRegistration:
 class TestFixturesReachTheRegistry:
     @pytest.mark.queryspy(threshold=3)  # seeds, then reads the rows back
     def test_seeding_makes_the_agent_resolvable(self, db_session: Session) -> None:
-        analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
 
         rows = db_session.exec(
             select(analyst.Agent).where(

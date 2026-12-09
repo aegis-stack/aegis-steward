@@ -96,8 +96,7 @@ def test_overseers_chat_is_granted_the_arrivals(db_session: Session) -> None:
     fixtures = pytest.importorskip("app.services.ai.fixtures.agent_fixtures")
     from app.services.ai.models.agents import Agent
 
-    fixtures.load_agent_fixtures(db_session)  # the tool rows, from the registry
-    mail_tools.load_mail_agent_fixtures(db_session)
+    fixtures.load_agent_fixtures(db_session)
 
     assistant = db_session.exec(
         select(Agent).where(Agent.slug == fixtures.DEFAULT_AGENT_SLUG)

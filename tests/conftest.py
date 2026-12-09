@@ -1195,7 +1195,7 @@ def clean_agent_cache():
     """``resolve_agent`` memoizes per process: a test that seeds or edits an
     agent row must not inherit another test's, nor leave its own behind.
     Opt in with ``pytestmark = pytest.mark.usefixtures("clean_agent_cache")``."""
-    from app.services.ai.domains.chat.agent_registry import invalidate_agent_cache
+    from app.services.ai.domains.chat.agent_loader import invalidate_agent_cache
 
     invalidate_agent_cache()
     yield

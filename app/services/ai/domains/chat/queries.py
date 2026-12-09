@@ -24,6 +24,7 @@ from app.services.ai.models.agents import (
     AgentUserMemory,
     ContextModule,
     ContextModuleEntry,
+    Tool,
 )
 from app.services.ai.models.answer_length import RULE, AnswerLength
 from app.services.ai.models.conversation import ConversationStats
@@ -352,9 +353,14 @@ async def prompt_changes(
     ).all()
 
 
-async def latest_prompt_change_id(session: AsyncSession) -> int | None:
-    """The newest recorded prompt change: the loader cache's version."""
-    return (await session.exec(select(func.max(AgentPromptChange.id)))).one()
+async def agents_version(
+    session: AsyncSession,
+) -> tuple[int | None, datetime | None]:
+    """The loader cache's version: the newest recorded prompt change and
+    the newest agent edit (``updated_at``), in one read."""
+    edited = select(func.max(Agent.updated_at)).scalar_subquery()
+    newest = await session.exec(select(func.max(AgentPromptChange.id), edited))
+    return tuple(newest.one())  # type: ignore[return-value]
 
 
 async def active_agents(session: AsyncSession) -> Sequence[Agent]:
@@ -377,6 +383,11 @@ async def all_agents(session: AsyncSession) -> Sequence[Agent]:
             select(Agent).options(*_AGENT_LOADS).order_by(Agent.slug)  # type: ignore[arg-type]
         )
     ).all()
+
+
+async def tools_by_name(session: AsyncSession) -> dict[str, Tool]:
+    """Every tool row, by name: what an agent can be granted."""
+    return {tool.name: tool for tool in (await session.exec(select(Tool))).all()}
 
 
 async def context_module_by_slug(

@@ -19,6 +19,7 @@ from app.core.formatting import runs_on_label
 
 from . import chat_models
 from .overseer_ai_common import PARTIALS, section_url
+from .overseer_logs import options
 from .rendering import drawer_state, form_number, status_cell
 
 AGENT_PARAM = "agent"
@@ -88,11 +89,12 @@ async def agents_context(db: Any, query: Any) -> dict[str, Any]:
 
 async def agent_context(db: Any, slug: str) -> dict[str, Any] | None:
     """One agent for the drawer's editor, or None when there is no such agent."""
-    from app.services.ai.service import answer_levels
+    from app.services.ai.service import answer_levels, grantable
 
     agent = await agent_row(db, slug)
     if agent is None:
         return None
+    tools, modules = await grantable(db)
     return {
         "agent": agent,
         "save_url": f"{PARTIALS}/agents/{slug}",
@@ -102,9 +104,11 @@ async def agent_context(db: Any, slug: str) -> dict[str, Any] | None:
         "lengths": [
             {"id": level, "name": level.title()} for level in await answer_levels(db)
         ],
+        "tool_options": options(
+            [(name, name) for name in sorted(tools)], agent.get("tools") or []
+        ),
+        "module_options": options(modules, agent.get("context_modules") or []),
         "grants": [
-            ("Tools", ", ".join(agent.get("tools") or []) or None),
-            ("Context modules", ", ".join(agent.get("context_modules") or []) or None),
             (
                 "Knowledge bases",
                 ", ".join(map(str, agent.get("knowledge_base_ids") or [])) or None,
@@ -114,10 +118,13 @@ async def agent_context(db: Any, slug: str) -> dict[str, Any] | None:
     }
 
 
-def parse_agent_form(form: dict[str, str]) -> dict[str, Any]:
+def parse_agent_form(
+    form: dict[str, str], tools: list[str], modules: list[str]
+) -> dict[str, Any]:
     """The editor's fields as registry changes: blanks are "unset" (None),
-    numbers are numbers, and an unticked box is off. Raises ``ValueError``
-    on a number that is not one."""
+    numbers are numbers, an unticked box is off, and the grants are the
+    ``tools`` and ``modules`` ticked. Raises ``ValueError`` on a number
+    that is not one."""
 
     return {
         "name": (form.get("name") or "").strip(),
@@ -131,6 +138,8 @@ def parse_agent_form(form: dict[str, str]) -> dict[str, Any]:
         "code_mode": form.get("code_mode") == "on",
         "answer_length": form.get("answer_length"),
         "call_length": form.get("call_length"),
+        "tools": tools,
+        "context_modules": modules,
     }
 
 
