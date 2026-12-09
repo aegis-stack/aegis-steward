@@ -10,9 +10,9 @@ the rows are the only home of the text.
 
 from typing import Any
 
-import sqlalchemy as sa
-from sqlalchemy import Connection, Table, event
 from sqlmodel import Field, SQLModel
+
+from app.core.seed import seeded_on_create
 
 DEFAULT_ANSWER_LENGTH = "normal"
 DEFAULT_CALL_LENGTH = "brief"
@@ -66,20 +66,6 @@ SEEDS: tuple[dict[str, Any], ...] = (
 SEEDED: dict[str, str] = {seed["key"]: seed["text"] for seed in SEEDS}
 
 
-# The columns a seed fills, fixed: a migration seeding through the model
-# would write a column a later revision adds, before that revision runs.
-SEEDING = sa.table(
-    "answer_length", sa.column("key"), sa.column("text"), sa.column("sort_order")
-)
-
-
-def seed(connection: Connection) -> None:
-    """A new table starts with the seeds: an agent's level is a key here.
-    Runs when the table is made (``create_all``, revision 084), never
-    again."""
-    connection.execute(SEEDING.insert(), list(SEEDS))
-
-
-@event.listens_for(AnswerLength.__table__, "after_create")
-def _seed(table: Table, connection: Connection, **_kw: Any) -> None:
-    seed(connection)
+# A new table starts with the seeds, an agent's level a key here
+# (``create_all``, revision 084).
+seed = seeded_on_create(AnswerLength.__table__, lambda: list(SEEDS))

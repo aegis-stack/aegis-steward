@@ -230,13 +230,13 @@ def card_tools() -> Generator[None]:
 
 @pytest.fixture(autouse=True)
 def _fresh_said() -> None:
-    """Each test starts from the seeded pronunciations and delivery text, as
+    """Each test starts from the seeded pronunciations, delivery and lines, as
     a process with no table read: a test that loads or edits the rows
     cannot leak them."""
-    from app.services.ai.domains.voice import delivery, spoken
+    from app.services.ai.domains.voice.held import Held
 
-    spoken.reseed()
-    delivery.reseed()
+    for held in Held.every:
+        held.reseed()
 
 
 @pytest.fixture(autouse=True)

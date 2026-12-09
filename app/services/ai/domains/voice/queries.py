@@ -12,6 +12,7 @@ from app.services.ai.models.voice import (
     CallSetup,
     LiveEngine,
     VoiceAccent,
+    VoiceLine,
     VoiceProfile,
     VoicePronunciation,
     VoiceStyle,
@@ -191,6 +192,12 @@ async def accent_locales(session: AsyncSession) -> dict[str, str]:
         )
     )
     return dict(found.all())  # type: ignore[arg-type]
+
+
+async def voice_lines(session: AsyncSession) -> dict[str, str]:
+    """What each line the app tells a voice model says, by its key."""
+    found = await session.exec(select(VoiceLine.key, VoiceLine.text))
+    return dict(found.all())
 
 
 async def voice_styles(session: AsyncSession) -> list[VoiceStyle]:

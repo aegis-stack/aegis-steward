@@ -22,6 +22,8 @@ from pydantic import BaseModel
 
 from app.core.figures import FIGURES
 from app.core.terms import term_key, terms_pattern
+from app.services.ai.domains.voice.held import Held
+from app.services.ai.domains.voice.lines import line
 
 _FENCED = re.compile(r"```.*?```", re.DOTALL)
 # Link text holds no "[" and a target no "(": each attempt then stops at the
@@ -92,23 +94,12 @@ SEEDED = tuple(
         ("OTel", "oh-tel"),
     )
 )
-# ponytail: one list per process, kept current by its own saves; with
-# more than one webserver worker, reload per use or on a pub/sub nudge.
-_said: dict[str, Pronunciation] = {}
+_said: Held[Pronunciation] = Held({said.key: said for said in SEEDED})
 
 
 def use(rows: Iterable[Pronunciation]) -> None:
     """The rows as the whole list, from the next thing said."""
-    _said.clear()
-    _said.update((row.key, row) for row in rows)
-
-
-def reseed() -> None:
-    """The seeded terms as how they are said, as a process with no row read."""
-    use(SEEDED)
-
-
-reseed()
+    _said.use({row.key: row for row in rows})
 
 
 def pronunciation_list() -> list[Pronunciation]:
@@ -130,5 +121,7 @@ def pronounced(text: str) -> str:
 
 def pronunciation_instructions() -> str:
     """The list as a live call's model is told it."""
-    lines = [f'- Say "{p.term}" as "{p.say}".' for p in pronunciation_list()]
-    return "Pronunciation (say these terms this way):\n" + "\n".join(lines)
+    terms = [
+        line("pronunciation_term", term=p.term, say=p.say) for p in pronunciation_list()
+    ]
+    return "\n".join([line("pronunciation_header"), *terms])
