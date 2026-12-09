@@ -103,7 +103,12 @@ def use(rows: Iterable[Pronunciation]) -> None:
     _said.update((row.key, row) for row in rows)
 
 
-use(SEEDED)
+def reseed() -> None:
+    """The seeded terms as how they are said, as a process with no row read."""
+    use(SEEDED)
+
+
+reseed()
 
 
 def pronunciation_list() -> list[Pronunciation]:

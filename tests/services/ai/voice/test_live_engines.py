@@ -44,6 +44,16 @@ class TestTheRows:
         assert live_engines.DEFAULT == "gemini-live"
 
     @pytest.mark.asyncio
+    async def test_each_says_what_its_voice_steers(self, seeded: AsyncSession) -> None:
+        """An accent on every seeded engine; a locale only on Gemini Live's,
+        which holds an accent only in its locale."""
+        rows = await _keyed(seeded)
+        assert all("accent" in row.steers for row in rows.values())
+        assert [key for key, row in rows.items() if "locale" in row.steers] == [
+            "gemini-live"
+        ]
+
+    @pytest.mark.asyncio
     async def test_each_names_its_model_as_pydantic_ai_does(
         self, seeded: AsyncSession
     ) -> None:
@@ -59,7 +69,7 @@ class TestTheRows:
     ) -> None:
         """GPT-Live's voice owns its turn-taking and hands its work off, so
         its row tells it how; every other engine's turns are its detector's
-        (``_model_settings``) and it does the work itself."""
+        (``session_settings``) and it does the work itself."""
         told = {
             key: row.voice_instructions for key, row in (await _keyed(seeded)).items()
         }
@@ -177,6 +187,7 @@ class TestChoosing:
         assert made is not None and made.is_enabled
         assert made.instructions == live_engines.LIVE_CALL_INSTRUCTIONS
         assert made.max_output_tokens == live_engines.REPLY_CAP
+        assert made.steers == live_engines.GEMINI_LIVE  # lent, to be tuned
 
     @pytest.mark.asyncio
     async def test_a_new_engine_talks_like_its_kinds_row_not_codes(
@@ -194,6 +205,7 @@ class TestChoosing:
         made = await live_engines.choose(seeded, "qwen3.8:27b")
 
         assert made is not None and made.instructions == "Mine."
+        assert made.steers == []  # a chain's TTS steers for it
 
     @pytest.mark.asyncio
     async def test_a_vendor_no_call_can_reach_is_refused(

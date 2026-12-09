@@ -25,6 +25,7 @@ ENGINE = SimpleNamespace(
     key="gemini-live",
     instructions="## THIS IS A LIVE VOICE CALL",
     voice_instructions=None,
+    steers=["style", "tone", "emotion", "pace", "accent", "locale"],
     max_output_tokens=1_200,
     llm=SimpleNamespace(
         model_id="gemini-3.8-live",

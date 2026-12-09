@@ -125,7 +125,8 @@ def seed_styles(connection: Connection) -> None:
 
 def seed_locales(connection: Connection) -> None:
     """The accents' locales (``delivery.SEEDED_LOCALES``), set on the rows
-    the seeds made. Runs when the column is made, never again."""
+    the seeds made. Runs when the column or a new table is made, never
+    again."""
     from app.services.ai.domains.voice.delivery import SEEDED_LOCALES
 
     accents = sa.table("voice_accent", sa.column("key"), sa.column("locale"))

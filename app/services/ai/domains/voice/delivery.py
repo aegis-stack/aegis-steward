@@ -62,8 +62,7 @@ DIAL_NAMES = tuple(SEEDED_DIALS)
 # The locale each accent is spoken in (BCP-47), for a live model that holds
 # an accent only with its locale set: Gemini Live conditions a prebuilt
 # voice on en-US otherwise, over an accent its instructions ask for.
-SEEDED_LOCALES: dict[str, str | None] = {
-    "none": None,
+SEEDED_LOCALES: dict[str, str] = {
     "american": "en-US",
     "british": "en-GB",
     "australian": "en-AU",
@@ -153,23 +152,29 @@ SEEDED_STYLES = {
 
 _dials: dict[str, dict[str, str | None]] = {}
 _styles: dict[str, Style] = {}
-
-
-_locales: dict[str, str | None] = {}
+_locales: dict[str, str] = {}
 
 
 def use(
     dials: dict[str, dict[str, str | None]],
     styles: dict[str, Style],
-    locales: dict[str, str | None],
+    locales: dict[str, str],
 ) -> None:
     """The rows as what each choice says, from the next thing said."""
-    for held, rows in ((_dials, dials), (_styles, styles), (_locales, locales)):
-        held.clear()
-        held.update(rows)  # type: ignore[arg-type]
+    _dials.clear()
+    _dials.update(dials)
+    _styles.clear()
+    _styles.update(styles)
+    _locales.clear()
+    _locales.update(locales)
 
 
-use(SEEDED_DIALS, SEEDED_STYLES, SEEDED_LOCALES)
+def reseed() -> None:
+    """The seeds as what each choice says, as a process with no row read."""
+    use(SEEDED_DIALS, SEEDED_STYLES, SEEDED_LOCALES)
+
+
+reseed()
 
 
 def dials() -> dict[str, dict[str, str | None]]:
