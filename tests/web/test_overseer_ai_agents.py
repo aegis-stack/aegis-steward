@@ -102,9 +102,31 @@ def test_the_drawer_edits_the_definition(
     async def one_agent(db: Any, slug: str) -> dict[str, Any] | None:
         return AGENT if slug == "illiana" else None
 
+    async def grantable(db: Any) -> tuple[dict[str, Any], list[tuple[str, str]]]:
+        return (
+            dict.fromkeys(["search_transactions", "ledger", "save_memory"]),
+            [("user_facts", "User facts"), ("app_map", "App map")],
+        )
+
     monkeypatch.setattr(overseer_ai_agents, "agent_row", one_agent)
+    monkeypatch.setattr("app.services.ai.service.grantable", grantable)
     html = client.get(f"{PARTIALS}/agents/illiana/drawer").text
     form = one(html, "form[data-agent]")
+    # Her grants are ticks in the form: what she has, ticked, beside
+    # what she could have. Kept per agent, never across agents.
+    ticked = {
+        (box.get("name"), box.get("value"))
+        for box in select(form, "input[type=checkbox][checked]")
+        if box.get("name") in ("tools", "context_modules")
+    }
+    assert ticked == {
+        ("tools", "save_memory"),
+        ("tools", "search_transactions"),
+        ("context_modules", "user_facts"),
+    }
+    assert one(form, "input[name=tools][value=ledger]").get("checked") is None
+    kept = {box.get("id") for box in select(form, "[hx-preserve]")}
+    assert kept == {"agent-tools-illiana", "agent-modules-illiana"}
     assert one(form, "input[name=name]").get("value") == "Illiana"
     assert "careful with money" in text(one(form, "textarea[name=system_prompt]"))
     assert one(form, "input[name=is_active]").get("checked") is not None
@@ -113,8 +135,9 @@ def test_the_drawer_edits_the_definition(
         chosen = one(form, f"select[name={name}] option[selected]")
         assert chosen.get("value") == level
     grants = text(one(html, "#ai-agent-grants"))
-    assert "search_transactions" in grants
     assert "Extends" in grants and "assistant" in grants
+    # What it leaves unticked is its parent's: said beside the ticks.
+    assert "assistant" in text(one(form, "[data-inherits]"))
     assert client.get(f"{PARTIALS}/agents/nobody/drawer").status_code == 404
 
 
@@ -222,10 +245,14 @@ def test_saving_an_agent_sends_only_its_fields(
             "code_mode": "on",
             "answer_length": "normal",
             "call_length": "detailed",
+            "tools": ["ledger", "health"],
         },
     )
     assert response.status_code == 200, response.text
     slug, changes = sent[0]
+    # Every tick posts its name; none ticked is none granted.
+    assert changes["tools"] == ["ledger", "health"]
+    assert changes["context_modules"] == []
     assert slug == "illiana" and changes["temperature"] == 0.5
     assert changes["deployment_id"] is None and changes["max_tokens"] is None
     assert changes["is_active"] is False  # an unticked box is off

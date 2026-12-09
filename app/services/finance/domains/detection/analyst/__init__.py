@@ -56,7 +56,7 @@ from app.services.finance.domains.detection.analyst.sections import (
 from app.services.finance.domains.detection.analyst.seeds import (
     analyst_agent_definition,
     context_module_definitions,
-    load_finance_agent_fixtures,
+    finance_agent_definitions,
     snapshot_module_definition,
 )
 from app.services.finance.domains.detection.analyst.shared import (
@@ -98,8 +98,8 @@ __all__ = [
     "context_label",
     "diff_facts",
     "findings_digest",
-    "load_finance_agent_fixtures",
     "context_module_definitions",
+    "finance_agent_definitions",
     "owner_user_id_for",
     "render_deep_dive",
     "render_report",

@@ -15,6 +15,8 @@ from app.services.ai.domains.chat.fetchers import (
     registered_fetcher_names,
     run_fetcher,
 )
+from app.services.ai.fixtures import load_agent_registry_fixtures
+from app.services.ai.fixtures.agent_fixtures import built_in_agents
 from app.services.ai.models.agents import Agent, ContextModule
 from app.services.finance.constants import ANALYST_NOTE_INSIGHT_TYPE
 from app.services.finance.domains.detection import analyst, generate_insights
@@ -695,16 +697,14 @@ class TestFetcherRegistration:
 class TestFixtures:
     @pytest.mark.queryspy(threshold=3)  # seeds, then reads the rows back
     def test_seeds_the_agents_and_their_module(self, db_session: Session) -> None:
-        counts = analyst.load_finance_agent_fixtures(db_session)
+        counts = load_agent_registry_fixtures(db_session)
 
         # The nightly note, the deep dive, the chat assistant behind the
-        # Chat tab, and her voice.
-        assert counts["finance_agents"] == len(
+        # Chat tab, and her voice, beside the built-in agents and the map.
+        assert counts["agents"] == len(built_in_agents()) + len(
             analyst.seeds.finance_agent_definitions()
         )
-        assert counts["finance_context_modules"] == len(
-            analyst.context_module_definitions()
-        )
+        assert counts["modules"] == len(analyst.context_module_definitions()) + 1
         agent = db_session.exec(
             select(Agent).where(Agent.slug == analyst.ANALYST_AGENT_SLUG)
         ).one()
@@ -727,7 +727,7 @@ class TestFixtures:
             FINANCE_VOICE_AGENT_SLUG,
         )
 
-        analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
         voice = db_session.exec(
             select(Agent).where(Agent.slug == FINANCE_VOICE_AGENT_SLUG)
         ).one()
@@ -750,13 +750,11 @@ class TestFixtures:
 
     @pytest.mark.queryspy(threshold=5)  # seeds twice, reads the agent back
     def test_second_run_adds_nothing(self, db_session: Session) -> None:
-        analyst.load_finance_agent_fixtures(db_session)
-        again = analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
+        again = load_agent_registry_fixtures(db_session)
 
-        assert again["finance_agents"] == 0
-        assert again["finance_module_links"] == 0
-        assert again["finance_context_modules"] == 0
-        assert again["finance_tool_links"] == 0
+        assert again["agents"] == 0
+        assert again["modules"] == 0
         agents = db_session.exec(
             select(Agent).where(Agent.slug == analyst.ANALYST_AGENT_SLUG)
         ).all()
@@ -819,11 +817,8 @@ class TestFixtures:
     def test_the_amazon_exports_module_is_static_text(
         self, db_session: Session
     ) -> None:
-        analyst.load_finance_agent_fixtures(db_session)
-        assert (
-            analyst.load_finance_agent_fixtures(db_session)["finance_context_modules"]
-            == 0
-        )
+        load_agent_registry_fixtures(db_session)
+        assert load_agent_registry_fixtures(db_session)["modules"] == 0
 
         module = db_session.exec(
             select(ContextModule).where(
@@ -834,34 +829,27 @@ class TestFixtures:
         assert "privacy-central/data-requests" in (module.prompt_content or "")
 
     @pytest.mark.queryspy(threshold=5)  # seeds twice, reads the agent back
-    def test_a_module_new_to_the_definition_reaches_an_existing_agent(
-        self, db_session: Session
-    ) -> None:
-        """A seeded agent row is never rewritten, but a module its
-        definition gained since is appended on the next boot, the way
-        tool grants are. What was already on the row stays in order."""
+    def test_her_modules_and_tools_are_her_rows(self, db_session: Session) -> None:
+        """A seeded agent row is never rewritten: modules and tools taken
+        off her stay off on the next boot."""
         from app.services.finance.domains.detection.analyst.shared import (
             FINANCE_CHAT_AGENT_SLUG,
         )
 
-        analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
         chat_agent = db_session.exec(
             select(Agent).where(Agent.slug == FINANCE_CHAT_AGENT_SLUG)
         ).one()
         chat_agent.context_modules = ["kept_by_hand"]
+        chat_agent.tools = []
         db_session.add(chat_agent)
         db_session.commit()
 
-        counts = analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
 
         db_session.refresh(chat_agent)
-        assert chat_agent.context_modules == [
-            "kept_by_hand",
-            analyst.SNAPSHOT_MODULE_SLUG,
-            analyst.CHANGES_MODULE_SLUG,
-            analyst.AMAZON_EXPORTS_MODULE_SLUG,
-        ]
-        assert counts["finance_module_links"] == 3
+        assert chat_agent.context_modules == ["kept_by_hand"]
+        assert chat_agent.tools == []
 
     @pytest.mark.queryspy(threshold=5)  # seeds twice, reads the agent back
     def test_an_edited_agent_survives_reseeding(self, db_session: Session) -> None:
@@ -871,7 +859,7 @@ class TestFixtures:
         whatever the row says, it stays, and nothing is recorded."""
         from app.services.ai.service import AgentPromptChange
 
-        analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
         agent = db_session.exec(
             select(Agent).where(Agent.slug == analyst.ANALYST_AGENT_SLUG)
         ).one()
@@ -884,7 +872,7 @@ class TestFixtures:
         db_session.add(agent)
         db_session.commit()
 
-        analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
 
         reloaded = db_session.exec(
             select(Agent).where(Agent.slug == analyst.ANALYST_AGENT_SLUG)
@@ -1439,7 +1427,7 @@ class TestTheDeepDiveAgent:
         assert analyst.DEEP_DIVE_AGENT_SLUG != analyst.ANALYST_AGENT_SLUG
 
     def test_it_seeds_alongside_the_daily_analyst(self, db_session: Session) -> None:
-        analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
         db_session.commit()
         slugs = {row.slug for row in db_session.exec(select(Agent)).all()}
         assert analyst.DEEP_DIVE_AGENT_SLUG in slugs
@@ -1447,9 +1435,9 @@ class TestTheDeepDiveAgent:
 
     @pytest.mark.queryspy(threshold=5)  # seeds twice, reads the agent back
     def test_reseeding_adds_nothing(self, db_session: Session) -> None:
-        analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
         db_session.commit()
-        analyst.load_finance_agent_fixtures(db_session)
+        load_agent_registry_fixtures(db_session)
         db_session.commit()
         rows = db_session.exec(
             select(Agent).where(Agent.slug == analyst.DEEP_DIVE_AGENT_SLUG)

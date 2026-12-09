@@ -8,8 +8,6 @@ import pytest
 from sqlmodel import Session, select
 
 from app.core.tools import register_tool, unregister_tool
-from app.services.ai.domains.chat.agent_loader import default_agent_config
-from app.services.ai.domains.chat.agent_registry import seed_agent
 from app.services.ai.domains.chat.builtin_fetchers import APP_MAP
 from app.services.ai.domains.chat.prompts import get_default_system_prompt
 from app.services.ai.domains.chat.sentiment import (
@@ -21,7 +19,6 @@ from app.services.ai.domains.chat.tools import resolve_tools
 from app.services.ai.fixtures.agent_fixtures import (
     DEFAULT_AGENT_SLUG,
     built_in_agents,
-    default_agent_definition,
     load_agent_fixtures,
 )
 from app.services.ai.models import Agent, AgentTool, Tool
@@ -105,26 +102,24 @@ class TestAgentSeed:
             (c.agent_id, c.system_prompt, c.source) for c in changes
         ) == sorted((a.id, a.system_prompt, "seed") for a in agents)
 
-    def test_the_default_agent_reads_the_app_from_the_ontology(
-        self, session: Session
-    ) -> None:
-        """Granted on a fresh seed, and on a re-seed of a database seeded
-        before the grant existed: a grant is additive by name."""
+    @pytest.mark.queryspy(allow_n_plus_one=True)  # seeds twice, reads her twice
+    def test_her_grants_are_given_once(self, session: Session) -> None:
+        """Her tools and modules are granted when she is seeded, once: one
+        taken off her stays off, and the next boot gives nothing back."""
         load_agent_fixtures(session)
         agent = session.exec(
             select(Agent).where(Agent.slug == DEFAULT_AGENT_SLUG)
         ).one()
         assert "ontology" in {t.name for t in agent.tools}
 
-        for link in session.exec(
-            select(AgentTool).where(AgentTool.agent_id == agent.id)
-        ).all():
-            session.delete(link)
+        agent.tools = []
+        agent.context_modules = []
+        session.add(agent)
         session.commit()
-        regranted = load_agent_fixtures(session)["tool_links"]
-        assert regranted == len(default_agent_config().tool_names)
+        load_agent_fixtures(session)
+
         session.refresh(agent)
-        assert "ontology" in {t.name for t in agent.tools}
+        assert (agent.tools, agent.context_modules) == ([], [])
 
     def test_the_default_agent_looks_up_what_left_her_prompt(
         self, session: Session
@@ -151,20 +146,7 @@ class TestAgentSeed:
         ).one()
         assert APP_MAP in agent.context_modules
 
-    def test_a_database_seeded_before_the_map_gets_it(self, session: Session) -> None:
-        """Its agent has neither the grant nor the module's row: the next
-        seed adds both, additive by name."""
-        seed_agent(session, default_agent_definition() | {"context_modules": []})
-        session.commit()
-
-        assert load_agent_fixtures(session)["module_links"] == 1
-
-        assert APP_MAP in {m.slug for m in session.exec(select(ContextModule)).all()}
-        agent = session.exec(
-            select(Agent).where(Agent.slug == DEFAULT_AGENT_SLUG)
-        ).one()
-        assert APP_MAP in agent.context_modules
-
+    @pytest.mark.queryspy(allow_n_plus_one=True)  # seeds twice
     def test_seed_is_idempotent(self, session: Session) -> None:
         load_agent_fixtures(session)
         counts = load_agent_fixtures(session)
@@ -174,6 +156,7 @@ class TestAgentSeed:
         agents = session.exec(select(Agent)).all()
         assert len(agents) == len(built_in_agents())
 
+    @pytest.mark.queryspy(threshold=3)  # seeds, then reads the rows back
     def test_registered_tools_get_grantable_rows(self, session: Session) -> None:
         """Every name in the Python tool registry gets a ``tool`` row."""
 
@@ -193,6 +176,7 @@ class TestAgentSeed:
         finally:
             unregister_tool("cm_probe")
 
+    @pytest.mark.queryspy(allow_n_plus_one=True)  # the row read before and after
     def test_seed_never_overwrites_edited_agent(self, session: Session) -> None:
         load_agent_fixtures(session)
         agent = session.exec(

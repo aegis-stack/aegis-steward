@@ -169,7 +169,9 @@ async def finance_agent(app_owned_engine):
     )
 
     maker = async_sessionmaker(app_owned_engine, class_=AsyncSession)
+    # Her tools are granted by name at seed (``seed_agent``), not fields.
     definition = finance_chat_agent_definition()
+    definition.pop("tools")
     async with maker() as setup:
         row = (
             await setup.exec(select(Agent).where(Agent.slug == definition["slug"]))

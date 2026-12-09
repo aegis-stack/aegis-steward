@@ -61,8 +61,9 @@ if TYPE_CHECKING:
     )
     from app.services.finance.domains.detection import queries as detection_queries
     from app.services.finance.domains.detection.analyst import (
+        context_module_definitions,
         existing_note,
-        load_finance_agent_fixtures,
+        finance_agent_definitions,
         run_analyst_note,
     )
     from app.services.finance.domains.detection.analyst.live_engines import (

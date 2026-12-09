@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from app.services.ai.domains.chat.agent_registry import (
         AgentNotFoundError,
         InvalidAgentUpdateError,
+        grant_agent,
+        grantable,
         list_agents,
         prompt_history,
         seed_agent,

@@ -10,10 +10,10 @@ the storage backend:
 - Memory backend: the code default, always. Same shape, same behavior,
   no tables involved.
 
-CRUD paths that edit agent rows must call ``invalidate_agent_cache`` so
-the next request sees the change. A prompt change made in another process
-(the CLI) cannot call it here, so the cache also carries the newest
-recorded prompt change and empties itself when a newer one appears.
+The cache carries the newest recorded prompt change and agent edit
+(``updated_at``) and empties itself when either moves, so an edit from
+any process (the CLI, another worker) reaches the next request; the
+registry stamps every edit.
 """
 
 from collections.abc import Awaitable, Callable, Sequence
@@ -24,6 +24,7 @@ from typing import Any
 from pydantic_ai.settings import ModelSettings
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.core import discovery
 from app.core.config import settings
 from app.core.db import get_async_session
 from app.core.log import logger
@@ -119,7 +120,8 @@ def default_agent_config(lengths: dict[str, str] | None = None) -> AgentConfig:
         # What the app is, read from its code (tables for anyone, the rest
         # for an admin) and what a new stack is made of; the model catalog
         # and a card, where there is a database; for an admin, its health,
-        # errors, requests, buckets and plugins. The seed grants these.
+        # errors, requests, buckets and plugins. Her seed grants these, once
+        # (``seed_agent``).
         # Her reads run inside one script (``run_code``): fetched, counted
         # and joined there, only the answer printed back.
         code_mode=True,
@@ -139,6 +141,10 @@ def default_agent_config(lengths: dict[str, str] | None = None) -> AgentConfig:
             # page read as text, public hosts only.
             "web_search",
             "read_page",
+            # What came in by mail, where the stack has mail: registering
+            # a tool grants it to nobody (asked "what came in by mail?",
+            # she had no such tool, 2026-11-20).
+            *(("arrivals",) if discovery.present("app.services.mail.tools") else ()),
         ),
         # ... and its map always in the prompt, the tool for depth.
         context_modules=(APP_MAP,),
@@ -146,12 +152,12 @@ def default_agent_config(lengths: dict[str, str] | None = None) -> AgentConfig:
 
 
 _cache: dict[str, AgentConfig] = {}
-# The newest recorded prompt change when ``_cache`` was filled.
-_cache_version: int | None = None
+# The newest recorded prompt change and agent edit when ``_cache`` was filled.
+_cache_version: tuple[Any, ...] | None = None
 
 
-def _expire_if_changed(version: int | None) -> None:
-    """Empty the cache when a prompt change was recorded since it filled."""
+def _expire_if_changed(version: tuple[Any, ...]) -> None:
+    """Empty the cache when an agent changed since it filled."""
     global _cache_version
     if version != _cache_version:
         _cache.clear()
@@ -228,14 +234,14 @@ async def resolve_agent(
 
     Only DB-sourced configs are cached; a fallback for a missing row is
     returned uncached so a row seeded later wins the next resolve. Each
-    resolve reads the newest recorded prompt change, one cheap query, so
-    a change from another process reaches the next turn.
+    resolve reads the newest recorded change and edit, one cheap query,
+    so a change from another process reaches the next turn.
     """
     if session is None:
         async with get_async_session() as owned_session:
             return await resolve_agent(slug, session=owned_session)
 
-    _expire_if_changed(await queries.latest_prompt_change_id(session))
+    _expire_if_changed(await queries.agents_version(session))
     cached = _cache.get(slug)
     if cached is not None:
         return cached

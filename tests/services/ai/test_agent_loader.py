@@ -18,6 +18,7 @@ from app.services.ai.domains.chat.agent_loader import (
 from app.services.ai.domains.chat.prompts import length_section
 from app.services.ai.models import Agent, AgentTool, Tool
 from app.services.ai.models.answer_length import RULE, SEEDED, AnswerLength
+from tests._agents import add_agent
 from tests._deployments import add_deployment
 
 
@@ -38,19 +39,15 @@ def session(async_db_session: AsyncSession) -> AsyncSession:
 
 
 async def _add_agent(session: AsyncSession, **overrides: object) -> Agent:
-    data: dict[str, object] = {
+    """Support, unless ``overrides`` say otherwise."""
+    fields: dict[str, object] = {
         "slug": "support",
         "name": "Support",
         "system_prompt": "You are support.",
         "temperature": 0.2,
         "max_tokens": 512,
-    }
-    data.update(overrides)
-    agent = Agent(**data)  # type: ignore[arg-type]
-    session.add(agent)
-    await session.commit()
-    await session.refresh(agent)
-    return agent
+    } | overrides
+    return await add_agent(session, **fields)  # type: ignore[arg-type]
 
 
 class TestResolveFromDb:
@@ -311,6 +308,24 @@ class TestCache:
 
         fresh = await resolve_agent("support", session=session)
         assert fresh.system_prompt == "Updated."
+
+    async def test_an_edit_from_another_process_reaches_the_next_turn(
+        self, session: AsyncSession
+    ) -> None:
+        """A grant made by the CLI records no prompt change: its stamp
+        (``updated_at``) is what tells this process's cache."""
+        from app.core.time import utcnow
+
+        agent = await _add_agent(session)
+        await resolve_agent("support", session=session)
+
+        agent.code_mode = True
+        agent.updated_at = utcnow()
+        session.add(agent)
+        await session.commit()
+
+        fresh = await resolve_agent("support", session=session)
+        assert fresh.code_mode is True
 
     async def test_invalidate_all_clears_every_slug(
         self, session: AsyncSession
