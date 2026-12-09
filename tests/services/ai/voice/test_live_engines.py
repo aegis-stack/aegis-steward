@@ -2,7 +2,7 @@
 
 A live call runs on an engine: a Pydantic AI realtime model that is the
 agent's brain, reached on the one call path. Engines are rows, like agents
-and voice profiles: seeded when missing, never overwritten once edited.
+and voice profiles: seeded when missing, never overwritten.
 The model an engine runs on - its name, its maker, its price - is the
 catalog's row.
 """
@@ -54,6 +54,20 @@ class TestTheRows:
         assert live_engines.realtime_model(rows["gpt-live"]) == "openai:gpt-live-1"
 
     @pytest.mark.asyncio
+    async def test_only_gpt_lives_voice_is_told_when_to_hand_off(
+        self, seeded: AsyncSession
+    ) -> None:
+        """GPT-Live's voice owns its turn-taking and hands its work off, so
+        its row tells it how; every other engine's turns are its detector's
+        (``_model_settings``) and it does the work itself."""
+        told = {
+            key: row.voice_instructions for key, row in (await _keyed(seeded)).items()
+        }
+
+        assert told.pop("gpt-live") == live_engines.GPT_LIVE_MANNERS
+        assert set(told.values()) == {None}
+
+    @pytest.mark.asyncio
     async def test_an_edit_survives_the_next_seed(self, seeded: AsyncSession) -> None:
         row = (await _keyed(seeded))["gpt-realtime-2.1"]
         row.instructions = "Be terse."
@@ -66,36 +80,6 @@ class TestTheRows:
             select(LiveEngine.instructions).where(LiveEngine.key == row.key)
         )
         assert stored.one() == "Be terse."
-
-    @pytest.mark.asyncio
-    async def test_an_unedited_engine_takes_the_new_default(
-        self, seeded: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """An engine still holding a former default was never edited, so
-        the current one replaces it; an edited engine keeps its own."""
-        former = "Say what you see."
-        monkeypatch.setattr(
-            live_engines, "FORMER_DEFAULTS", frozenset({live_engines.digest(former)})
-        )
-        rows = await _keyed(seeded)
-        rows["gemini-live"].instructions = former
-        rows["gpt-live"].instructions = "Be terse."
-        seeded.add_all(rows.values())
-        await seeded.commit()
-
-        assert await live_engines.refresh_defaults(seeded) == 1
-
-        stored = dict(
-            (await seeded.exec(select(LiveEngine.key, LiveEngine.instructions))).all()
-        )
-        assert stored["gemini-live"] == live_engines.LIVE_CALL_INSTRUCTIONS
-        assert stored["gpt-live"] == "Be terse."
-
-    def test_the_current_default_is_not_a_former_one(self) -> None:
-        assert (
-            live_engines.digest(live_engines.LIVE_CALL_INSTRUCTIONS)
-            not in live_engines.FORMER_DEFAULTS
-        )
 
 
 class TestHowTheyTalk:
@@ -119,17 +103,15 @@ class TestHowTheyTalk:
         assert rows["gpt-live"].max_output_tokens is None  # Live takes none
 
     @pytest.mark.asyncio
-    async def test_set_instructions_are_kept_through_the_startup_refresh(
+    async def test_set_instructions_are_the_engines_own(
         self, seeded: AsyncSession
     ) -> None:
         """An engine's instructions are its row's: set (``agents
-        call-prompt``), they are an edit, which the refresh never takes back.
-        A key with no engine changes nothing."""
+        call-prompt``), they change that engine alone. A key with no engine
+        changes nothing."""
         changed = await live_engines.set_instructions(
             seeded, ["gemini-live", "nope"], "## THIS IS A LIVE VOICE CALL\nBe brief."
         )
-        await live_engines.refresh_defaults(seeded)
-
         assert changed == ["gemini-live"]
         rows = await _keyed(seeded)
         assert rows["gemini-live"].instructions.endswith("Be brief.")
@@ -195,6 +177,23 @@ class TestChoosing:
         assert made is not None and made.is_enabled
         assert made.instructions == live_engines.LIVE_CALL_INSTRUCTIONS
         assert made.max_output_tokens == live_engines.REPLY_CAP
+
+    @pytest.mark.asyncio
+    async def test_a_new_engine_talks_like_its_kinds_row_not_codes(
+        self, seeded: AsyncSession
+    ) -> None:
+        """The manners are the rows': a model picked for calls takes its
+        kind's engine's instructions as edited, code's seed only when that
+        row is gone."""
+        kin = (await _keyed(seeded))["gemini-live"]
+        kin.instructions = "Mine."
+        seeded.add(kin)
+        await seeded.commit()
+        await _cataloged(seeded, "qwen3.8:27b", "chat")
+
+        made = await live_engines.choose(seeded, "qwen3.8:27b")
+
+        assert made is not None and made.instructions == "Mine."
 
     @pytest.mark.asyncio
     async def test_a_vendor_no_call_can_reach_is_refused(

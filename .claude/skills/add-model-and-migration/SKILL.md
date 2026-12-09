@@ -21,9 +21,11 @@ without a migration, something is wrong, not convenient.
 
 Two more rules that follow from it:
 
-- **Give the migration a signature.** Add an entry to
-  `app/components/backend/startup/migration_signatures.py` naming the object that
-  proves it ran (a table, a column, an FK, a named CHECK). Startup uses it to
+- **Give the migration a signature.** Set `aegis_stamp_signature` in the
+  migration file, naming the object that proves it ran (a table, a column, an
+  FK, a named CHECK; the forms are listed in
+  `app/components/backend/startup/migration_signatures.py`, whose dict only
+  covers older migrations). Startup uses it to
   *stamp* a database that already has the object instead of replaying the DDL.
   A migration with no signature stops the adoption walk, so every migration after
   it replays too.

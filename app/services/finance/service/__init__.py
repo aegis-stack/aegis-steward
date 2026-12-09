@@ -67,7 +67,6 @@ if TYPE_CHECKING:
     )
     from app.services.finance.domains.detection.analyst.live_engines import (
         ENGINE_SEEDS,
-        HER_REALTIME_DEFAULTS,
     )
     from app.services.finance.domains.detection.analyst.shared import (
         FINANCE_VOICE_AGENT_SLUG,

@@ -45,6 +45,9 @@ class ChatTurn(BaseModel):
     attachments: list[ChatAttachment] = Field(
         default_factory=list, max_length=MAX_ATTACHMENTS
     )
+    # Its answer is read out (``AgentConfig.heard``): the client says so,
+    # as it plays it.
+    heard: bool = False
 
 
 class ChatRequest(ChatTurn):
@@ -103,6 +106,7 @@ async def chat(
             agent_slug=request.agent_slug,
             surface=request.surface,
             attachments=request.attachments,
+            heard=request.heard,
             lifted=await lifted_turn(
                 request.message, request.attachments, user_id, owner_user_id
             ),
@@ -165,6 +169,7 @@ async def chat_stream(
             agent_slug=request.agent_slug,
             surface=request.surface,
             attachments=request.attachments,
+            heard=request.heard,
             lifted=lifted,
         )
     )

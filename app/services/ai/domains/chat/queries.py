@@ -25,6 +25,7 @@ from app.services.ai.models.agents import (
     ContextModule,
     ContextModuleEntry,
 )
+from app.services.ai.models.answer_length import RULE, AnswerLength
 from app.services.ai.models.conversation import ConversationStats
 from app.services.ai.models.llm.llm_deployment import LLMDeployment
 from app.services.ai.models.sentiment import SentimentAnalysis
@@ -302,6 +303,22 @@ async def agent_by_slug(session: AsyncSession, slug: str) -> Agent | None:
             .execution_options(populate_existing=True)
         )
     ).first()
+
+
+async def answer_lengths(session: AsyncSession) -> dict[str, str]:
+    """Every length's text by key, in order, the closing rule (``RULE``)
+    among them."""
+    # ponytail: resolved configs cache this text until a prompt change;
+    # an editor for these rows calls invalidate_agent_cache() on save.
+    rows = await session.exec(
+        select(AnswerLength).order_by(col(AnswerLength.sort_order))
+    )
+    return {row.key: row.text for row in rows.all()}
+
+
+async def answer_levels(session: AsyncSession) -> list[str]:
+    """The lengths an agent can take, in order: every one but the rule."""
+    return [key for key in await answer_lengths(session) if key != RULE]
 
 
 async def agent_and_parent(

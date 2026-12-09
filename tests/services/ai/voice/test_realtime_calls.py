@@ -472,12 +472,11 @@ class TestACallKnowsWhoSheIs:
         nothing off (2026-11-22). It is seeded with the thread as past
         turns, its instructions the manners; the backend's prompt keeps
         the thread as every engine's does."""
-        from app.services.ai.domains.voice.live_engines import GPT_LIVE_MANNERS
-
         _, realtime = await _built(
             monkeypatch,
             model="openai:gpt-live-1.1",
             instructions="Keep it short.",
+            voice_instructions="Hand off what you cannot answer.",
             history="User: how is the browser built?",
             thread=[
                 (MessageRole.USER, "how is the browser built?"),
@@ -487,7 +486,7 @@ class TestACallKnowsWhoSheIs:
 
         told = realtime["model_settings"]["openai_live_instructions"]
         assert told.startswith("Keep it short.")
-        assert GPT_LIVE_MANNERS in told
+        assert "Hand off what you cannot answer." in told
         assert "how is the browser built?" not in told
         asked, answered = realtime["message_history"]
         assert asked.parts[0].content == "how is the browser built?"
@@ -502,16 +501,14 @@ class TestACallKnowsWhoSheIs:
         as typed and the voice read that out (2026-11-30): it takes the
         call's section, not the voice's own manners, at the call length,
         which the voice is told too."""
-        from app.services.ai.domains.chat.prompts import answer_length
-
         _, realtime = await _built(
             monkeypatch, model="openai:gpt-live-1", instructions="Keep it short."
         )
 
         assert realtime["manners"] == "Keep it short."
-        assert realtime["answer_length"] == "brief"
+        assert realtime["answer_section"] == CALL_LENGTH
         told = realtime["model_settings"]["openai_live_instructions"]
-        assert told.endswith(answer_length("brief"))
+        assert told.endswith(CALL_LENGTH)
 
     @pytest.mark.asyncio
     async def test_a_call_without_instructions_is_still_heard(
@@ -522,25 +519,7 @@ class TestACallKnowsWhoSheIs:
         _, realtime = await _built(monkeypatch, model="openai:gpt-live-1")
 
         assert realtime["manners"] is None
-        assert realtime["answer_length"] == "brief"
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "model", ["openai:gpt-realtime-2.1", "google:gemini-3.8-live"]
-    )
-    async def test_only_gpt_live_is_told_when_to_hand_off_and_cut_in(
-        self, monkeypatch: pytest.MonkeyPatch, model: str
-    ) -> None:
-        """GPT-Live owns its turn-taking and hands its work off, so its
-        manners say how; every other engine's turns are its detector's
-        (``_model_settings``) and it does the work itself."""
-        from app.services.ai.domains.voice.live_engines import GPT_LIVE_MANNERS
-
-        _, realtime = await _built(
-            monkeypatch, model=model, instructions="Keep it short."
-        )
-
-        assert GPT_LIVE_MANNERS not in realtime["manners"]
+        assert realtime["answer_section"] == CALL_LENGTH
 
     @pytest.mark.asyncio
     async def test_gpt_live_holds_its_filler_until_a_wait_is_long(
@@ -644,13 +623,18 @@ class TestACallKnowsWhoSheIs:
         assert realtime["message_history"] is None
 
 
+# An agent's length sections, as its rows give them (``agent_loader``).
+TYPED_LENGTH = "## TYPED"
+CALL_LENGTH = "## CALL"
+
+
 async def _built(
     monkeypatch: pytest.MonkeyPatch, held: str | None = None, **asked: Any
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """What ``realtime_for`` built her with (``_build_turn``'s keywords) and
     what it asked her realtime agent for, with the prompt she was built on
     (``system_prompt``), the manners closing it (``manners``), the length
-    it answers at (``answer_length``) and the agent it named (``slug``); the
+    it answers at (``answer_section``) and the agent it named (``slug``); the
     agent row
     the default, or the one the conversation is ``held`` with, on Gemini
     Live unless ``model`` says."""
@@ -663,7 +647,11 @@ async def _built(
 
     # GPT-Live's model is built here (``gpt_live.for_call``), key and all.
     monkeypatch.setenv("OPENAI_API_KEY", "test")
-    config = agent_loader.default_agent_config()
+    config = replace(
+        agent_loader.default_agent_config(),
+        answer_section=TYPED_LENGTH,
+        call_section=CALL_LENGTH,
+    )
     conversation = Conversation(id="c", provider=AIProvider.GOOGLE, model="m")
     if held:
         conversation.metadata[chat.AGENT_KEY] = held
@@ -713,7 +701,7 @@ async def _built(
     told = {
         "system_prompt": config.system_prompt,
         "manners": config.manners,
-        "answer_length": config.answer_length,
+        "answer_section": config.answer_section,
         "slug": slug,
     }
     return built, realtime | told

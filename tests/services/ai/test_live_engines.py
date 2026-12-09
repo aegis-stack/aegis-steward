@@ -2,14 +2,14 @@
 
 A live call runs on an engine: GPT-Live (full duplex) or a Pydantic AI
 realtime model (turn-taking, her own agent as the brain). Engines are rows, like agents and voice profiles: seeded
-when missing, never overwritten once edited. The model an engine runs
+when missing, never overwritten. The model an engine runs
 on - its name, its maker, its price - is the catalog's row.
 """
 
 from __future__ import annotations
 
 import pytest
-from sqlmodel import select
+from sqlmodel import col, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services.ai.domains.voice import live_engines
@@ -17,14 +17,14 @@ from app.services.ai.domains.voice.profiles import SETUP
 from app.services.ai.models.voice.live_engine import LiveEngine
 from app.services.finance.domains.detection.analyst.live_engines import (
     ENGINE_SEEDS,
-    HER_REALTIME_DEFAULTS,
 )
 from app.services.finance.domains.detection.analyst.prompts import (
     FINANCE_REALTIME_INSTRUCTIONS,
 )
 from tests._voice_catalog import seed_voice_catalog
 
-# Her realtime manners before they were the template's (#273's copy).
+# Her realtime manners before they were the template's (#273's copy): a
+# real former default, which the old refresh would have rewritten.
 FORMER_REALTIME = """\
 ## THIS IS A LIVE VOICE CALL
 
@@ -73,21 +73,34 @@ class TestTheRows:
         rows = await _keyed(seeded)
         live, realtime = rows["gpt-live"], rows["gpt-realtime-2.1"]
         assert live.llm.model_id == "gpt-live-1"
+        # Only GPT-Live's voice is told when to hand off (her seeds too).
+        assert live.voice_instructions == live_engines.GPT_LIVE_MANNERS
+        assert realtime.voice_instructions is None
         assert live_engines.realtime_model(realtime) == "openai:gpt-realtime-2.1"
 
     @pytest.mark.asyncio
-    async def test_an_edit_survives_the_next_seed(self, seeded: AsyncSession) -> None:
-        row = (await _keyed(seeded))["gpt-realtime-2.1"]
-        row.instructions = "Be terse."
-        seeded.add(row)
+    async def test_startup_never_rewrites_an_engines_manners(
+        self, seeded: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An engine's instructions are its row's alone: startup swapped
+        any it recognised as a former default for code's current text, so
+        three engines that held an older copy kept it while the rest moved
+        (2026-12-08). Startup only adds a missing engine."""
+        from app.components.backend.startup.live_engine import startup_hook
+        import app.core.db as db
+        from tests._session import opens
+
+        monkeypatch.setattr(db, "get_async_session", opens(seeded))
+        mine = col(LiveEngine.key) == "gemini-live"
+        await seeded.exec(
+            update(LiveEngine).where(mine).values(instructions=FORMER_REALTIME)
+        )
         await seeded.commit()
 
-        await live_engines.seed_missing(seeded, ENGINE_SEEDS)
+        await startup_hook()
 
-        stored = await seeded.exec(
-            select(LiveEngine.instructions).where(LiveEngine.key == row.key)
-        )
-        assert stored.one() == "Be terse."
+        kept = await seeded.exec(select(LiveEngine.instructions).where(mine))
+        assert kept.one() == FORMER_REALTIME
 
 
 class TestHowTheyTalk:
@@ -215,31 +228,3 @@ class TestHerCallManners:
         assert manners.startswith(live_engines.LIVE_CALL_INSTRUCTIONS)
         assert "draw_card" in manners
         assert "propose a change" in manners
-
-    def test_a_change_to_them_keeps_their_former_digest(self) -> None:
-        """They follow the template's text, so an edit to either leaves rows
-        on the old one: add its digest to HER_REALTIME_DEFAULTS, then
-        pin the new one here."""
-        text, former = HER_REALTIME_DEFAULTS
-        assert live_engines.digest(text) == (
-            "224e9b6a4d19d8d46f1145599fa279c579f4b0888cc2b3f0b34b6c7431e96e92"
-        )
-        assert live_engines.digest(text) not in former
-
-    @pytest.mark.asyncio
-    async def test_an_engine_on_her_former_manners_takes_the_current(
-        self, seeded: AsyncSession
-    ) -> None:
-        rows = await _keyed(seeded)
-        rows["gemini-live"].instructions = FORMER_REALTIME
-        rows["gpt-realtime-2.1"].instructions = "Be terse."
-        seeded.add_all(rows.values())
-        await seeded.commit()
-
-        await live_engines.refresh_defaults(seeded, HER_REALTIME_DEFAULTS)
-
-        stored = dict(
-            (await seeded.exec(select(LiveEngine.key, LiveEngine.instructions))).all()
-        )
-        assert stored["gemini-live"] == FINANCE_REALTIME_INSTRUCTIONS
-        assert stored["gpt-realtime-2.1"] == "Be terse."

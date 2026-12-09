@@ -173,7 +173,7 @@
   {{ error_banner(errors) }}
   <div class="grid grid-cols-2 gap-3">
     {% call field("Hearing model") %}{{ select("stt_model", choices.stt_model, values.stt_model, blank=None, block=True) }}{% endcall %}
-    {% call field("Reply") %}{{ select("reply", choices.reply, values.reply, blank=None, block=True) }}{% endcall %}
+    {% call field("Mic reply") %}{{ select("reply", choices.reply, values.reply, blank=None, block=True) }}{% endcall %}
     {% call field("Live: check in after (seconds of quiet, 0 never)") %}{{ number_input("live_idle_seconds", values.live_idle_seconds, min=idle[0], max=idle[1]) }}{% endcall %}
     {% call field("While it works") %}{{ select("working_sound", choices.working_sound, values.working_sound, blank=None, block=True) }}{% endcall %}
   </div>
@@ -188,11 +188,7 @@
   {{ dialog_title("Pronunciation", "How every voice says these terms, read aloud and on a live call. A change takes effect on the next thing said.") }}
   <div class="max-h-72 overflow-y-auto">
     {% call(row) data_table([{"key": "term", "label": "Term"}, {"key": "say", "label": "Said as"}], said, flush=False) %}
-    {% if row.key in saved %}
     {{ action("Remove", hx_dialog_post(path ~ "/pronunciation/delete"), tone="danger", vals={"term": row.term}) }}
-    {% else %}
-    <span class="text-xs text-aegis-muted">default</span>
-    {% endif %}
     {% endcall %}
   </div>
   {# Saving a listed term changes how it is said; a new one joins the list. #}

@@ -24,7 +24,6 @@ from app.core.log import logger
 from app.services.ai.domains.chat.cards import card_stage
 from app.services.ai.domains.chat.chat_kit import ChatMessage, to_model_history
 from app.services.ai.domains.chat.chat_kit.models import ChatRole
-from app.services.ai.domains.chat.prompts import answer_length
 from app.services.ai.domains.chat.readings import reading_stage
 from app.services.ai.domains.chat.user_memory import memory_user
 from app.services.ai.domains.spend import calls
@@ -200,6 +199,7 @@ async def realtime_for(
     subject: str | None = None,
     admin: bool | None = None,
     instructions: str | None = None,
+    voice_instructions: str | None = None,
     max_output_tokens: int | None = None,
     hang_up: bool = True,
     chained: bool = False,
@@ -218,11 +218,10 @@ async def realtime_for(
     from app.services.ai.service.chat import held_agent
 
     live = is_gpt_live(model)
-    live_manners = live_engines.GPT_LIVE_MANNERS if live else None
     style = None if chained else voice.TTS_INSTRUCTIONS
     wording = delivery.wording(voice.TTS_DELIVERY)
     instructions = "\n\n".join(filter(None, (instructions, wording))) or None
-    manners = (instructions, style, pronunciation_instructions(), live_manners)
+    manners = (instructions, style, pronunciation_instructions(), voice_instructions)
     spoken = "\n\n".join(filter(None, manners))
     # A call answers as its agent without taking the thread: typed turns
     # after it would answer as the voice model.
@@ -234,7 +233,7 @@ async def realtime_for(
     # voice read that out (2026-11-30).
     config = config.heard().led_by(instructions if live else spoken)
     if live:
-        spoken = f"{spoken}\n\n{answer_length(config.answer_length)}"
+        spoken = f"{spoken}\n\n{config.answer_section}"
     seeded = _seed_size(conversation) if live else 0
     setup = await ai._build_turn(
         conversation,
@@ -312,6 +311,7 @@ async def open_call(
         subject=subject,
         admin=admin,
         instructions=engine.instructions if instructions is None else instructions,
+        voice_instructions=engine.voice_instructions,
         max_output_tokens=live_engines.reply_cap(engine),
         hang_up=hang_up,
         chained=live_engines.chained(engine),

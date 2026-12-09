@@ -70,8 +70,10 @@ async def engine_keys(session: AsyncSession) -> set[str]:
     return set((await session.exec(select(LiveEngine.key))).all())
 
 
-async def all_engines(session: AsyncSession) -> list[LiveEngine]:
-    return list((await session.exec(select(LiveEngine))).all())
+async def engine_keyed(session: AsyncSession, key: str) -> LiveEngine | None:
+    """The engine ``key`` names, if any."""
+    found = await session.exec(select(LiveEngine).where(LiveEngine.key == key))
+    return found.first()
 
 
 async def engines_keyed(session: AsyncSession, keys: list[str]) -> list[LiveEngine]:

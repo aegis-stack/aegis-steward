@@ -88,7 +88,7 @@ async def agents_context(db: Any, query: Any) -> dict[str, Any]:
 
 async def agent_context(db: Any, slug: str) -> dict[str, Any] | None:
     """One agent for the drawer's editor, or None when there is no such agent."""
-    from app.services.ai.service import ANSWER_LENGTHS
+    from app.services.ai.service import answer_levels
 
     agent = await agent_row(db, slug)
     if agent is None:
@@ -99,7 +99,9 @@ async def agent_context(db: Any, slug: str) -> dict[str, Any] | None:
         "model_choices": await chat_models.model_choices(
             db, agent.get("deployment_id"), agent.get("model_id")
         ),
-        "lengths": [{"id": level, "name": level.title()} for level in ANSWER_LENGTHS],
+        "lengths": [
+            {"id": level, "name": level.title()} for level in await answer_levels(db)
+        ],
         "grants": [
             ("Tools", ", ".join(agent.get("tools") or []) or None),
             ("Context modules", ", ".join(agent.get("context_modules") or []) or None),

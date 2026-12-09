@@ -16,9 +16,13 @@ TTS_SPEED_MIN, TTS_SPEED_MAX = 0.25, 4.0
 LIVE_IDLE_MAX_SECONDS = 600
 
 
-# How a spoken reply is heard, and what plays while the assistant works: the values
-# the settings, a profile and its form all take.
-Reply = Literal["live", "answer"]
+# How the answer to a mic turn comes back, and what plays while the assistant
+# works: the values the settings, a profile and its form all take. "live"
+# reads each sentence out as soon as it is complete, narration included;
+# "answer" the settled answer, once; "text" only writes it, the mic
+# dictating. The first two are ``HEARD``: answered at the call length.
+Reply = Literal["live", "answer", "text"]
+HEARD: frozenset[str] = frozenset({"live", "answer"})
 WorkingSound = Literal["typing", "papers", "desk", "none"]
 
 
@@ -55,10 +59,7 @@ class VoiceSettings(SpeechServerSettings):
     # says what it is asked (``tts/server.py`` SERVERS).
     SPEECH_SERVER: Literal["kokoro_fastapi"] = "kokoro_fastapi"
 
-    # How a spoken turn's reply is heard. "live": each sentence as it
-    # streams, narration included, as soon as it is complete. "answer": the
-    # settled answer, once. A list, not a flag, so a later mode is one more
-    # value rather than new plumbing.
+    # How a mic turn's answer comes back (``Reply``).
     VOICE_REPLY: Reply = "live"
     # What plays while the assistant works and has said nothing yet: soft
     # generated key taps ("typing"), or nothing. Narrating its tool calls
