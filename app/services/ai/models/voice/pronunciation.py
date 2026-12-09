@@ -5,10 +5,9 @@
 from datetime import datetime
 from typing import Any
 
-import sqlalchemy as sa
-from sqlalchemy import Connection, Table, event
 from sqlmodel import Field, SQLModel
 
+from app.core.seed import seeded_on_create
 from app.core.time import utcnow
 
 TERM_LENGTH = 100
@@ -27,34 +26,16 @@ class VoicePronunciation(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
-# The columns a seed fills, fixed: a migration seeding through the model
-# would write a column a later revision adds, before that revision runs.
-SEEDING = sa.table(
-    "voice_pronunciation",
-    sa.column("key"),
-    sa.column("term"),
-    sa.column("say"),
-    sa.column("updated_at"),
-)
-
-
-def seed(connection: Connection) -> None:
-    """Put in each seed (``spoken.SEEDED``) whose term has no row yet; a
-    row already there, an edit, is kept. Runs when the table is made and
-    once in revision 085, never at boot: a term removed would come back."""
+def _seeds() -> list[dict[str, Any]]:
     from app.services.ai.domains.voice.spoken import SEEDED
 
-    held = set(connection.execute(sa.select(SEEDING.c.key)).scalars())
     now = utcnow()
-    missing = [
+    return [
         {"key": said.key, "term": said.term, "say": said.say, "updated_at": now}
         for said in SEEDED
-        if said.key not in held
     ]
-    if missing:
-        connection.execute(SEEDING.insert(), missing)
 
 
-@event.listens_for(VoicePronunciation.__table__, "after_create")
-def _seed(table: Table, connection: Connection, **_kw: Any) -> None:
-    seed(connection)
+# Each seed (``spoken.SEEDED``) whose term has no row yet; a row already
+# there, an edit, is kept. When the table is made and once in revision 085.
+seed = seeded_on_create(VoicePronunciation.__table__, _seeds)

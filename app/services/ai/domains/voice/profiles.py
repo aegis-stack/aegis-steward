@@ -22,7 +22,7 @@ from app.core.voice_settings import (
     Reply,
     WorkingSound,
 )
-from app.services.ai.domains.voice import delivery, pronunciations, queries
+from app.services.ai.domains.voice import delivery, lines, pronunciations, queries
 from app.services.ai.domains.voice.catalog import (
     get_stt_model,
     get_stt_models,
@@ -366,9 +366,11 @@ def apply(
 
 
 async def _load_said(session: AsyncSession) -> None:
-    """How terms are said and what each delivery choice says, from their
-    rows, for what this process speaks next."""
+    """How terms are said, what each delivery choice and each line the app
+    tells a voice model says, from their rows, for what this process speaks
+    next."""
     await pronunciations.load(session)
+    lines.use(await queries.voice_lines(session))
     delivery.use(
         await queries.dial_choices(session),
         {

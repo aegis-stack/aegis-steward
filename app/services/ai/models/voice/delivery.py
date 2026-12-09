@@ -4,11 +4,14 @@ the styles, each setting three of the dials. A voice profile picks one of
 each by key. A new table starts with the seeds there; after that the rows
 are edited, never refreshed."""
 
+from functools import partial
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy import Connection, Table, event
 from sqlmodel import Field, SQLModel
+
+from app.core.seed import seeded_on_create
 
 CHOICE_KEY = 16
 
@@ -79,48 +82,41 @@ DIAL_TABLES = {
 }
 
 
-# The columns a seed fills, fixed: a migration seeding through the model
-# would write a column a later revision adds, before that revision runs.
-def _choices(dial: str) -> sa.TableClause:
-    return sa.table(
-        f"voice_{dial}", sa.column("key"), sa.column("text"), sa.column("sort_order")
-    )
+def _dial_seeds(dial: str) -> list[dict[str, Any]]:
+    from app.services.ai.domains.voice.delivery import SEEDED_DIALS
+
+    return [
+        {"key": key, "text": text, "sort_order": order}
+        for order, (key, text) in enumerate(SEEDED_DIALS[dial].items())
+    ]
 
 
-_STYLE_COLUMNS = ("label", "affect", "tone", "pace", "energy", "emotion")
-_STYLES = sa.table(
-    "voice_style",
-    *(sa.column(name) for name in ("key", *_STYLE_COLUMNS, "sort_order")),
-)
+def _style_seeds() -> list[dict[str, Any]]:
+    from app.services.ai.domains.voice.delivery import SEEDED_STYLES
+
+    named = ("label", "affect", "tone", "pace", "energy", "emotion")
+    return [
+        {
+            "key": key,
+            **{name: getattr(style, name) for name in named},
+            "sort_order": order,
+        }
+        for order, (key, style) in enumerate(SEEDED_STYLES.items())
+    ]
+
+
+# A new dial table, and the style table, start with their seeds
+# (``delivery.SEEDED_DIALS``, ``SEEDED_STYLES``; revision 086).
+_DIAL_SEEDS = {
+    dial: seeded_on_create(table.__table__, partial(_dial_seeds, dial))
+    for dial, table in DIAL_TABLES.items()
+}
+seed_styles = seeded_on_create(VoiceStyle.__table__, _style_seeds)
 
 
 def seed_dial(connection: Connection, dial: str) -> None:
-    """A new dial table starts with its seeds (``delivery.SEEDED_DIALS``).
-    Runs when the table is made, never again."""
-    from app.services.ai.domains.voice.delivery import SEEDED_DIALS
-
-    connection.execute(
-        _choices(dial).insert(),
-        [
-            {"key": key, "text": text, "sort_order": order}
-            for order, (key, text) in enumerate(SEEDED_DIALS[dial].items())
-        ],
-    )
-
-
-def seed_styles(connection: Connection) -> None:
-    """A new style table starts with its seeds (``delivery.SEEDED_STYLES``).
-    Runs when the table is made, never again."""
-    from app.services.ai.domains.voice.delivery import SEEDED_STYLES
-
-    connection.execute(
-        _STYLES.insert(),
-        [
-            {name: getattr(style, name) for name in _STYLE_COLUMNS}
-            | {"key": key, "sort_order": order}
-            for order, (key, style) in enumerate(SEEDED_STYLES.items())
-        ],
-    )
+    """A dial table's seeds (revision 086)."""
+    _DIAL_SEEDS[dial](connection)
 
 
 def seed_locales(connection: Connection) -> None:
@@ -136,19 +132,6 @@ def seed_locales(connection: Connection) -> None:
     )
 
 
-def _seed_dial(table: Table, connection: Connection, **_kw: Any) -> None:
-    seed_dial(connection, table.name.removeprefix("voice_"))
-
-
-for _table in DIAL_TABLES.values():
-    event.listen(_table.__table__, "after_create", _seed_dial)
-
-
 @event.listens_for(VoiceAccent.__table__, "after_create")
 def _seed_locales(table: Table, connection: Connection, **_kw: Any) -> None:
     seed_locales(connection)  # after its seeds: listeners run in order
-
-
-@event.listens_for(VoiceStyle.__table__, "after_create")
-def _seed_styles(table: Table, connection: Connection, **_kw: Any) -> None:
-    seed_styles(connection)

@@ -7,8 +7,8 @@ Gemini takes the same words as the line's ``speech_metadata`` style).
 What each choice says is a row (``models/voice/delivery``): a dial's
 table holds its choices' text, ``voice_style`` the styles. A new table
 starts with the seeds here; after that the rows are the text, loaded
-where the voice is read (``use``, from ``profiles``). Only the labels of
-OpenAI's form stay here. A voice profile keeps its choices as keys into
+where the voice is read (``use``, from ``profiles``); the form they are
+put in is lines (``delivery_*``, ``lines``). A voice profile keeps its choices as keys into
 those tables, riding on the settings as choices (``voiced``), put
 together where the model that speaks them is settled (``spoken_by``). How
 she words things (``writes``) is not said to the speech model: it is told
@@ -18,6 +18,9 @@ to the model that writes what she says, on a call (``wording``).
 from typing import TYPE_CHECKING, Any, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
+
+from app.services.ai.domains.voice.held import Held
+from app.services.ai.domains.voice.lines import line
 
 if TYPE_CHECKING:
     from app.services.ai.models.voice.profile import VoiceProfile
@@ -67,8 +70,6 @@ SEEDED_LOCALES: dict[str, str] = {
     "british": "en-GB",
     "australian": "en-AU",
 }
-# The line each spoken dial takes in OpenAI's form.
-_LINES = {"pace": "Pacing", "energy": "Energy", "emotion": "Emotion"}
 # The editors' notes on the dials, in both front ends.
 TUNING_NOTE = (
     "the voice dials are loose hints, accents most of all; Writes is for her words"
@@ -150,9 +151,9 @@ SEEDED_STYLES = {
 }
 
 
-_dials: dict[str, dict[str, str | None]] = {}
-_styles: dict[str, Style] = {}
-_locales: dict[str, str] = {}
+_dials: Held[dict[str, str | None]] = Held(SEEDED_DIALS)
+_styles: Held[Style] = Held(SEEDED_STYLES)
+_locales: Held[str] = Held(SEEDED_LOCALES)
 
 
 def use(
@@ -161,20 +162,9 @@ def use(
     locales: dict[str, str],
 ) -> None:
     """The rows as what each choice says, from the next thing said."""
-    _dials.clear()
-    _dials.update(dials)
-    _styles.clear()
-    _styles.update(styles)
-    _locales.clear()
-    _locales.update(locales)
-
-
-def reseed() -> None:
-    """The seeds as what each choice says, as a process with no row read."""
-    use(SEEDED_DIALS, SEEDED_STYLES, SEEDED_LOCALES)
-
-
-reseed()
+    _dials.use(dials)
+    _styles.use(styles)
+    _locales.use(locales)
 
 
 def dials() -> dict[str, dict[str, str | None]]:
@@ -227,17 +217,18 @@ def compose(delivery: Delivery, accent: bool = True) -> str:
     """The choices as delivery instructions: the style's affect and tone,
     each dial, the accent where one is picked (and the model steers it:
     ``accent``), then anything extra."""
-    lines = []
+    told = []
     if (preset := _styles.get(delivery.style or "")) is not None:
-        lines += [f"Voice Affect: {preset.affect}.", f"Tone: {preset.tone}."]
-    lines += [
-        f"{label}: {text}."
-        for dial, label in _LINES.items()
+        told += [
+            line("delivery_affect", text=preset.affect),
+            line("delivery_tone", text=preset.tone),
+        ]
+    told += [
+        line(f"delivery_{dial}", text=text)
+        for dial in ("pace", "energy", "emotion", *(("accent",) if accent else ()))
         if (text := _dials[dial].get(getattr(delivery, dial)))
     ]
-    if accent and (spoken := _dials["accent"].get(delivery.accent)):
-        lines.append(f"Accent: {spoken}.")
-    said = "\n".join(lines)
+    said = "\n".join(told)
     extra = (delivery.extra or "").strip()
     return f"{said}\n\n{extra}" if extra else said
 
