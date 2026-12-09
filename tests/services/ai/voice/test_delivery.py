@@ -1,46 +1,59 @@
-"""How a voice says things (``delivery``): premade choices composed into
-the delivery instructions a speech model takes."""
+"""How a voice says things (``delivery``): premade choices, each a row
+(a table per dial, ``voice_style`` for the styles), composed into the
+delivery instructions a speech model takes."""
+
+from types import SimpleNamespace
 
 import pytest
+from sqlmodel import col, update
+from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.core.config import settings
+from app.services.ai.domains.voice import delivery, profiles
+from app.services.ai.domains.voice.catalog import steers
 from app.services.ai.domains.voice.delivery import (
-    STYLES,
-    WRITES,
     Delivery,
     compose,
+    dials,
+    of,
+    spoken_by,
     styled,
+    styles,
+    voiced,
     wording,
 )
+from app.services.ai.domains.voice.live_engines import live_steers
+from app.services.ai.models.voice import VoicePace, VoiceProfile, VoiceStyle
 
 
 def test_a_style_fills_in_how_it_is_said() -> None:
     calm = styled("calm")
 
     assert (calm.pace, calm.energy, calm.emotion) == (
-        STYLES["calm"].pace,
-        STYLES["calm"].energy,
-        STYLES["calm"].emotion,
+        styles()["calm"].pace,
+        styles()["calm"].energy,
+        styles()["calm"].emotion,
     )
 
 
 def test_the_choices_become_the_instructions_extra_last() -> None:
-    said = compose(
+    told = compose(
         styled("calm").model_copy(
             update={"accent": "british", "extra": "Say Aegis as EE-jis."}
         )
     )
 
-    lines = said.splitlines()
+    lines = told.splitlines()
     assert lines[0].startswith("Voice Affect: ") and lines[1].startswith("Tone: ")
     assert any(line.startswith("Accent: ") for line in lines)
-    assert said.endswith("Say Aegis as EE-jis.")
+    assert told.endswith("Say Aegis as EE-jis.")
 
 
 def test_without_a_style_only_the_dials_are_said() -> None:
-    said = compose(Delivery(pace="brisk"))
+    told = compose(Delivery(pace="brisk"))
 
-    assert not said.startswith("Voice Affect")
-    assert said.startswith("Pacing: ") and "Accent" not in said
+    assert not told.startswith("Voice Affect")
+    assert told.startswith("Pacing: ") and "Accent" not in told
 
 
 def test_a_choice_not_on_offer_is_refused() -> None:
@@ -51,18 +64,89 @@ def test_a_choice_not_on_offer_is_refused() -> None:
 def test_how_she_words_things_is_not_said_to_the_speech_model() -> None:
     """Her wording is for the model that writes what she says; the speech
     model only says it, so it is left out of the delivery it takes."""
-    said = compose(Delivery(writes="british"))
+    told = compose(Delivery(writes="british"))
 
-    assert WRITES["british"] not in said
+    assert dials()["writes"]["british"] not in told
 
 
 @pytest.mark.parametrize("writes", ["american", "british"])
 def test_the_writer_is_told_how_she_words_things(writes: str) -> None:
-    assert wording({"writes": writes}) == WRITES[writes]
+    on = SimpleNamespace(TTS_DELIVERY={"writes": writes})
+    assert wording(on) == dials()["writes"][writes]
 
 
 @pytest.mark.parametrize("choices", [None, {}, {"writes": "either"}])
 def test_the_writer_is_told_nothing_she_was_not_given(
     choices: dict[str, str] | None,
 ) -> None:
-    assert wording(choices) is None
+    assert wording(SimpleNamespace(TTS_DELIVERY=choices)) is None
+
+
+def test_a_profile_rides_its_choices_or_its_own_words() -> None:
+    """Choices picked ride as choices, put together where the model that
+    speaks is known; with none, its text as written by hand rides."""
+    picked = VoiceProfile(name="Picked", **styled("calm").model_dump())
+    written = VoiceProfile(name="Written", extra="Speak like a lighthouse.")
+
+    assert voiced(of(picked), picked.extra) == {
+        "TTS_DELIVERY": styled("calm").model_dump(),
+        "TTS_INSTRUCTIONS": None,
+    }
+    assert voiced(of(written), written.extra) == {
+        "TTS_DELIVERY": None,
+        "TTS_INSTRUCTIONS": "Speak like a lighthouse.",
+    }
+
+
+@pytest.mark.parametrize(
+    ("steering", "accented"),
+    [
+        (steers("gpt-4o-mini-tts"), True),
+        (steers("gemini-3.8-flash-tts"), False),
+        # Live models, most not in the speech catalog: their vendor's.
+        (live_steers("openai:gpt-realtime-2.1"), True),
+        (live_steers("openai:gpt-live-1"), True),
+        (live_steers("google:gemini-3.8-live"), True),
+    ],
+)
+def test_the_accent_is_said_only_to_a_model_that_steers_one(
+    steering: list[str], accented: bool
+) -> None:
+    """Settled where the model is: a British voice switched onto a model
+    that takes no accent is not told one, and a live model that does is."""
+    british = Delivery(accent="british").model_dump()
+    told = spoken_by(SimpleNamespace(TTS_DELIVERY=british), steering) or ""
+
+    assert ("Accent: Standard British." in told) is accented
+
+
+async def test_a_new_table_starts_with_the_seeds(
+    async_db_session: AsyncSession,
+) -> None:
+    await profiles.active_settings(async_db_session, settings)
+
+    assert dials() == delivery.SEEDED_DIALS
+    assert styles() == delivery.SEEDED_STYLES
+    assert delivery._locales == delivery.SEEDED_LOCALES
+
+
+async def test_what_a_choice_says_is_its_rows_text_as_edited(
+    async_db_session: AsyncSession,
+) -> None:
+    """Edited rows are what is said once loaded: the code holds only the
+    seeds a new table starts with."""
+    slow = col(VoicePace.key) == "slow"
+    await async_db_session.exec(
+        update(VoicePace).where(slow).values(text="Take your time")
+    )
+    calm = col(VoiceStyle.key) == "calm"
+    await async_db_session.exec(
+        update(VoiceStyle).where(calm).values(affect="Like a still lake")
+    )
+    await async_db_session.commit()
+
+    await profiles.active_settings(async_db_session, settings)
+    told = compose(styled("calm"))
+
+    assert "Voice Affect: Like a still lake." in told
+    assert "Pacing: Take your time." in told

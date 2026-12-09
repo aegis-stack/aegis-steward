@@ -179,6 +179,7 @@ if TYPE_CHECKING:
         get_current_voice_config,
         get_stt_models,
         get_stt_providers,
+        get_tts_config,
         get_tts_models,
         get_tts_providers,
         get_tts_voices,

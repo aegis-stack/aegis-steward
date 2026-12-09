@@ -1,6 +1,7 @@
 """Reads for the voice domain: which profiles exist, which is active, the
-call setup, and how terms are said."""
+call setup, how terms are said and what each delivery choice says."""
 
+from sqlalchemy import literal, union_all
 from sqlalchemy.orm import selectinload
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -10,9 +11,12 @@ from app.services.ai.models.llm import LargeLanguageModel, LLMDeployment, LLMOrg
 from app.services.ai.models.voice import (
     CallSetup,
     LiveEngine,
+    VoiceAccent,
     VoiceProfile,
     VoicePronunciation,
+    VoiceStyle,
 )
+from app.services.ai.models.voice.delivery import DIAL_TABLES
 
 
 async def call_setup(session: AsyncSession) -> CallSetup | None:
@@ -163,3 +167,29 @@ async def first_word_waits(
         .limit(limit)
     )
     return [int(ms) for ms in rows.all()]
+
+
+async def dial_choices(session: AsyncSession) -> dict[str, dict[str, str | None]]:
+    """Each dial's choices, in order, as what each tells the model: every
+    dial's table in one read."""
+    each = [
+        select(literal(dial).label("dial"), table.key, table.text, table.sort_order)
+        for dial, table in DIAL_TABLES.items()
+    ]
+    rows = await session.exec(union_all(*each).order_by("dial", "sort_order"))  # type: ignore[call-overload]
+    choices: dict[str, dict[str, str | None]] = {dial: {} for dial in DIAL_TABLES}
+    for dial, key, text, _order in rows.all():
+        choices[dial][key] = text
+    return choices
+
+
+async def accent_locales(session: AsyncSession) -> dict[str, str | None]:
+    """Each accent's locale, by its key."""
+    found = await session.exec(select(VoiceAccent.key, VoiceAccent.locale))
+    return dict(found.all())
+
+
+async def voice_styles(session: AsyncSession) -> list[VoiceStyle]:
+    """The styles, in order."""
+    found = await session.exec(select(VoiceStyle).order_by(col(VoiceStyle.sort_order)))
+    return list(found.all())

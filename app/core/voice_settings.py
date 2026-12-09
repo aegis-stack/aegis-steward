@@ -48,11 +48,12 @@ class VoiceSettings(SpeechServerSettings):
     TTS_VOICES: dict[str, str] = Field(default_factory=dict)
     # Sent to the model as ``speed`` (it used to be read and never sent).
     TTS_SPEED: float = Field(default=1.0, ge=TTS_SPEED_MIN, le=TTS_SPEED_MAX)
-    # How it is said - tone, emotion, pacing - sent as ``instructions``
-    # (gpt-4o models only). OpenAI's documented way to steer delivery.
+    # How it is said, as a voice's text written by hand: sent as is when no
+    # choices are picked (``TTS_DELIVERY``). In .env, a first voice's text.
     TTS_INSTRUCTIONS: str | None = None
-    # The designer's choices behind them (``delivery.Delivery``): how she
-    # words things rides here to the model that writes what she says.
+    # The voice's choices (``delivery.Delivery``), put together for the
+    # model that speaks them (``delivery.spoken_by``); how she words things
+    # goes to the model that writes what she says.
     TTS_DELIVERY: dict[str, Any] | None = None
 
     # Which speech server is at SPEECH_BASE_URL (``SpeechServerSettings``)
