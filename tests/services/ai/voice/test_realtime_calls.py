@@ -450,7 +450,7 @@ class TestACallKnowsWhoSheIs:
         """A chain's thinking model wrote in its own English while a British
         clone said it (2026-12-08): the model that writes what she says, on
         every engine, is told how she words things with the call manners."""
-        from app.services.ai.domains.voice.delivery import WRITES
+        from app.services.ai.domains.voice.delivery import dials
 
         _, realtime = await _built(
             monkeypatch,
@@ -460,7 +460,7 @@ class TestACallKnowsWhoSheIs:
             voice=_voice({"openai": "marin"}, writes="british"),
         )
 
-        assert WRITES["british"] in realtime["manners"]
+        assert dials()["writes"]["british"] in realtime["manners"]
 
     @pytest.mark.asyncio
     async def test_gpt_lives_voice_hears_the_thread_as_the_turns_it_was(
@@ -1116,6 +1116,45 @@ class TestTheSettings:
             _model_settings("openai:gpt-realtime-2.1", voice, None)["openai_voice"]
             == "marin"
         )
+
+    @pytest.mark.parametrize(
+        ("accent", "locale"),
+        [("british", "en-GB"), ("australian", "en-AU"), ("none", None)],
+    )
+    def test_gemini_live_speaks_in_her_accents_locale(
+        self, accent: str, locale: str | None
+    ) -> None:
+        """Gemini Live conditions its voice on en-US unless told a locale,
+        over the accent her instructions ask for; none picked, none set."""
+        from app.services.ai.domains.voice.realtime_calls import _model_settings
+
+        voice = _voice({"gemini": "Kore"})
+        voice.TTS_DELIVERY = {"accent": accent}
+        found = _model_settings("google:gemini-3.8-live", voice, None)
+
+        assert found.get("google_language_code") == locale
+
+    async def test_a_locale_edited_on_its_row_is_the_one_set(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        from sqlmodel import col, update
+
+        from app.core.config import settings
+        from app.services.ai.domains.voice import profiles
+        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.models.voice import VoiceAccent
+
+        await async_db_session.exec(
+            update(VoiceAccent)
+            .where(col(VoiceAccent.key) == "british")
+            .values(locale="en-IE")
+        )
+        await profiles.active_settings(async_db_session, settings)
+        voice = _voice({"gemini": "Kore"})
+        voice.TTS_DELIVERY = {"accent": "british"}
+
+        found = _model_settings("google:gemini-3.8-live", voice, None)
+        assert found["google_language_code"] == "en-IE"
 
     def test_a_voice_with_none_for_the_vendor_leaves_the_model_its_own(self) -> None:
         """No voice made up for her: a profile with nothing on OpenAI lets

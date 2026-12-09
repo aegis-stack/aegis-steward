@@ -37,6 +37,7 @@ from app.services.ai.service import (
     TTSService,
     VoiceProfile,
     design,
+    get_tts_config,
     profiles,
     pronunciation_list,
     pronunciations,
@@ -84,6 +85,12 @@ def add_voice_routes(router: APIRouter, mount: ChatSurface) -> None:
             voices=rows,
             path=voices_path,
             active=active,
+            # What the voice in use is told, on the model that says it.
+            style_said=(
+                get_tts_config(profiles.settings_for(active, settings)).instructions
+                if active
+                else None
+            ),
             engines=design.voice_engines(active) if active else [],
             terms=len(pronunciation_list()),
             setup=await chat_calls.view(

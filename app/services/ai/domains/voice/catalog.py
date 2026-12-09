@@ -73,6 +73,12 @@ OPENAI_STEERS = [
     "whispering",
 ]
 GEMINI_STEERS = ["style", "tone", "emotion", "pace"]
+# A live model's, by its vendor: Gemini Live takes an accent in its
+# instructions ("with a French accent", its Live API docs), unlike its TTS.
+LIVE_STEERS = {
+    TTSProvider.OPENAI: OPENAI_STEERS,
+    TTSProvider.GEMINI: [*GEMINI_STEERS, "accent"],
+}
 
 _TTS_MODELS: list[ModelInfo] = [
     # OpenAI Models
@@ -432,6 +438,7 @@ def get_current_voice_config(settings: Any) -> dict[str, Any]:
         "tts_model": tts.get_model(),
         "tts_voice": tts.get_voice(),
         "tts_speed": tts.speed,
+        "tts_instructions": tts.instructions,
         "stt_provider": stt.provider.value,
         "stt_model": stt.get_model(),
         "stt_language": stt.language,

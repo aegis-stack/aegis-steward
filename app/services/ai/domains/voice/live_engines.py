@@ -21,7 +21,11 @@ from app.core.voice_settings import setting_default
 from app.services.ai.domains.llm.queries import price_for_model
 from app.services.ai.domains.spend import calls
 from app.services.ai.domains.voice import queries
-from app.services.ai.domains.voice.catalog import GEMINI_PREBUILT
+from app.services.ai.domains.voice.catalog import (
+    GEMINI_PREBUILT,
+    LIVE_STEERS,
+    steers,
+)
 from app.services.ai.domains.voice.models import TTS_ORGS, TTSProvider
 from app.services.ai.models.provider_names import LOCAL_PROVIDERS
 from app.services.ai.models.voice import LiveEngine
@@ -182,6 +186,14 @@ def voiced_by(model: str) -> TTSProvider | None:
     """The speaking provider whose voices a realtime ``model`` speaks;
     None for a vendor with none to pick."""
     return VOICED_BY.get(model.partition(":")[0])
+
+
+def live_steers(model: str) -> list[str]:
+    """What a realtime ``model``'s delivery instructions steer: the
+    catalog's where it lists the model, else its vendor's for live models
+    (``LIVE_STEERS``: most are not in the speech catalog)."""
+    by = voiced_by(model)
+    return steers(split_model(model)[1]) or (LIVE_STEERS.get(by, []) if by else [])
 
 
 def call_voice(model: str, voices: dict[str, str]) -> str | None:

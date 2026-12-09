@@ -73,10 +73,9 @@ def _model_settings(
     chained: bool = False,
 ) -> dict[str, Any]:
     """The session's settings for its provider (a chain's: its reply cap).
-    Each speaks the voice's own for its vendor (``voice``: settings
-    sounding as the active voice), else its own; OpenAI's realtime models
-    at the voice's speed. OpenAI transcribes the caller only when asked,
-    Gemini by default."""
+    Each speaks the voice's own for its vendor (``voice``: settings sounding
+    as the active voice), else its own; OpenAI's at the voice's speed, and
+    transcribing the caller only when asked (Gemini does by default)."""
     if chained:  # it hears and speaks in the voice's own models
         return {"max_tokens": max_output_tokens} if max_output_tokens else {}
     settings: dict[str, Any] = {}
@@ -102,8 +101,9 @@ def _model_settings(
         settings["openai_input_noise_reduction"] = "far_field"
         settings["openai_turn_detection"] = {"type": "semantic_vad", "eagerness": "low"}
     if model.startswith("google:"):
-        if speaks:
-            settings["google_voice"] = speaks
+        # Her voice; an accent holds only in its locale (en-US otherwise).
+        picks = {"google_voice": speaks, "google_language_code": delivery.locale(voice)}
+        settings |= {name: value for name, value in picks.items() if value}
         # Background talk (a TV in the room) held Gemini's turn open with
         # its default detector: stricter about what STARTS a turn, quicker
         # to END one - but not on a breath mid-thought (Google's advice
@@ -212,14 +212,14 @@ async def realtime_for(
     the conversation is held with), for ``drive`` to bind, at its call
     length; ``instructions`` close its prompt, ``max_output_tokens`` caps a
     reply. Without ``hang_up`` she has no ``end_call``: the caller ends it.
-    Her delivery (``voice``) and pronunciations ride with the manners to the
-    model that speaks (a chain's speech takes its own); how she words
-    things, to the one that writes."""
+    Her delivery (``voice``), fitted to what the model steers, and her
+    pronunciations go to the model that speaks (a chain's TTS fits its
+    own); how she words things, to the one that writes."""
     from app.services.ai.service.chat import held_agent
 
-    live = is_gpt_live(model)
-    style = None if chained else voice.TTS_INSTRUCTIONS
-    wording = delivery.wording(voice.TTS_DELIVERY)
+    live, steering = is_gpt_live(model), live_engines.live_steers(model)
+    style = None if chained else delivery.spoken_by(voice, steering)
+    wording = delivery.wording(voice)
     instructions = "\n\n".join(filter(None, (instructions, wording))) or None
     manners = (instructions, style, pronunciation_instructions(), voice_instructions)
     spoken = "\n\n".join(filter(None, manners))

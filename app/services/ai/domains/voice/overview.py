@@ -223,7 +223,7 @@ def _in_use(
         detail=detail(
             voice,
             f"speed {config['tts_speed']}",
-            "delivery set" if used.TTS_INSTRUCTIONS else None,
+            "delivery set" if config["tts_instructions"] else None,
         ),
     )
     rows.add(

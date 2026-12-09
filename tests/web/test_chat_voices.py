@@ -180,7 +180,7 @@ async def voices(async_db_session: AsyncSession) -> dict[str, VoiceProfile]:
         is_active=True,
         voices={"openai": "marin"},
         tts_speed=1.2,
-        tts_instructions="Voice Affect: Warm.",
+        extra="Voice Affect: Warm.",
     )
     nova = VoiceProfile(name="Nova, plain", voices={"openai": "nova"})
     async_db_session.add_all([setup, marin, nova])
