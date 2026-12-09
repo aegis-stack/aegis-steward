@@ -24,7 +24,6 @@ from typing import Any
 from pydantic_ai.settings import ModelSettings
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.core import discovery
 from app.core.config import settings
 from app.core.db import get_async_session
 from app.core.log import logger
@@ -121,7 +120,8 @@ def default_agent_config(lengths: dict[str, str] | None = None) -> AgentConfig:
         # for an admin) and what a new stack is made of; the model catalog
         # and a card, where there is a database; for an admin, its health,
         # errors, requests, buckets and plugins. Her seed grants these, once
-        # (``seed_agent``).
+        # (``seed_agent``); one added later, when its row first appears
+        # (``grant_new``).
         # Her reads run inside one script (``run_code``): fetched, counted
         # and joined there, only the answer printed back.
         code_mode=True,
@@ -141,10 +141,6 @@ def default_agent_config(lengths: dict[str, str] | None = None) -> AgentConfig:
             # page read as text, public hosts only.
             "web_search",
             "read_page",
-            # What came in by mail, where the stack has mail: registering
-            # a tool grants it to nobody (asked "what came in by mail?",
-            # she had no such tool, 2026-11-20).
-            *(("arrivals",) if discovery.present("app.services.mail.tools") else ()),
         ),
         # ... and its map always in the prompt, the tool for depth.
         context_modules=(APP_MAP,),
@@ -164,14 +160,10 @@ def _expire_if_changed(version: tuple[Any, ...]) -> None:
         _cache_version = version
 
 
-def invalidate_agent_cache(slug: str | None = None) -> None:
-    """Drop cached config for one slug and the agents that extend it, or
-    all when ``slug`` is None."""
-    if slug is None:
-        _cache.clear()
-        return
-    for cached in [s for s, c in _cache.items() if slug in (s, c.extends)]:
-        del _cache[cached]
+def invalidate_agent_cache() -> None:
+    """Drop every cached config: a test's reset. A write empties it in every
+    process by itself, through ``agents_version``."""
+    _cache.clear()
 
 
 def runs_on(row: Agent) -> tuple[str | None, str | None]:

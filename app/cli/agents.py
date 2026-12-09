@@ -77,11 +77,18 @@ async def _update(slug: str, changes: dict[str, Any], note: str | None = None) -
 async def _regrant(
     slug: str, tools: list[str], modules: list[str], revoke: bool
 ) -> None:
+    from app.core.db import get_async_session
     from app.services.ai.service import grant_agent
 
-    await grant_agent(
-        slug, tools=tools, context_modules=modules, revoke=revoke, source="cli"
-    )
+    async with get_async_session() as session:
+        await grant_agent(
+            slug,
+            tools=tools,
+            context_modules=modules,
+            revoke=revoke,
+            session=session,
+            source="cli",
+        )
 
 
 async def _load_modules() -> list[ContextModule]:

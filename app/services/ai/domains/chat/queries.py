@@ -309,8 +309,9 @@ async def agent_by_slug(session: AsyncSession, slug: str) -> Agent | None:
 async def answer_lengths(session: AsyncSession) -> dict[str, str]:
     """Every length's text by key, in order, the closing rule (``RULE``)
     among them."""
-    # ponytail: resolved configs cache this text until a prompt change;
-    # an editor for these rows calls invalidate_agent_cache() on save.
+    # ponytail: resolved configs keep this text until an agent changes
+    # (``agents_version``); an editor for these rows adds its own newest
+    # edit to that version.
     rows = await session.exec(
         select(AnswerLength).order_by(col(AnswerLength.sort_order))
     )
@@ -388,6 +389,22 @@ async def all_agents(session: AsyncSession) -> Sequence[Agent]:
 async def tools_by_name(session: AsyncSession) -> dict[str, Tool]:
     """Every tool row, by name: what an agent can be granted."""
     return {tool.name: tool for tool in (await session.exec(select(Tool))).all()}
+
+
+async def tool_names(session: AsyncSession) -> list[str]:
+    """Every tool's name, in order: what an agent can be granted."""
+    return list((await session.exec(select(Tool.name).order_by(Tool.name))).all())
+
+
+async def module_choices(session: AsyncSession) -> list[tuple[str, str]]:
+    """Every context module as (slug, name), lowest priority number first:
+    the modules an agent can be granted."""
+    rows = await session.exec(
+        select(ContextModule.slug, ContextModule.name).order_by(
+            col(ContextModule.priority)
+        )
+    )
+    return [(slug, name) for slug, name in rows.all()]
 
 
 async def context_module_by_slug(

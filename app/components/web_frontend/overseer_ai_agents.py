@@ -94,7 +94,7 @@ async def agent_context(db: Any, slug: str) -> dict[str, Any] | None:
     agent = await agent_row(db, slug)
     if agent is None:
         return None
-    tools, modules = await grantable(db)
+    offered = await grantable(db)
     return {
         "agent": agent,
         "save_url": f"{PARTIALS}/agents/{slug}",
@@ -105,9 +105,9 @@ async def agent_context(db: Any, slug: str) -> dict[str, Any] | None:
             {"id": level, "name": level.title()} for level in await answer_levels(db)
         ],
         "tool_options": options(
-            [(name, name) for name in sorted(tools)], agent.get("tools") or []
+            [(name, name) for name in offered.tools], agent.get("tools") or []
         ),
-        "module_options": options(modules, agent.get("context_modules") or []),
+        "module_options": options(offered.modules, agent.get("context_modules") or []),
         "grants": [
             (
                 "Knowledge bases",

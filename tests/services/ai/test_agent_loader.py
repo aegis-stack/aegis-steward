@@ -285,7 +285,7 @@ class TestCache:
         stale = await resolve_agent("support", session=session)
         assert stale.system_prompt == "You are support."
 
-        invalidate_agent_cache("support")
+        invalidate_agent_cache()
         fresh = await resolve_agent("support", session=session)
         assert fresh.system_prompt == "Updated."
 
@@ -445,7 +445,7 @@ class TestExtends:
         session.add(row)
         await session.commit()
 
-        invalidate_agent_cache("writer")
+        invalidate_agent_cache()
         child = await resolve_agent("writer-voice", session=session)
         assert child.system_prompt.endswith("You are the writer, revised.")
 

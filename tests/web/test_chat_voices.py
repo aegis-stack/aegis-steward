@@ -25,6 +25,7 @@ from app.core import speech_server
 from app.core.config import settings
 from app.services.ai.domains.voice import (
     call_setup,
+    live_engines,
     profiles,
     pronunciations,
     queries,
@@ -153,7 +154,17 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     async def icons(listed: list[dict[str, Any]]) -> dict[str, str]:
         return {}
 
+    # What each one's engine row steers, as seeded.
+    steers = {
+        "gpt-realtime-2.1": live_engines.OPENAI_LIVE,
+        LIVE: live_engines.GEMINI_LIVE,
+    }
+
+    async def steers_of(db: Any, model_id: str) -> list[str]:
+        return list(steers.get(model_id, []))
+
     monkeypatch.setattr(models, "catalog", catalog)
+    monkeypatch.setattr(live_engines, "steers_of", steers_of)
     monkeypatch.setattr(models, "calling_model", calling)
     monkeypatch.setattr(models, "use_for_calls", use_for_calls)
     monkeypatch.setattr(models, "vendor_icons", icons)
@@ -288,6 +299,27 @@ class TestCalls:
         assert text(one(speaks, "[data-speaking]")) == line
         assert one(speaks, "button[data-speak]").get("data-speak") == (
             f"{VOICES}/{voices['marin'].id}/preview"
+        )
+
+    def test_speed_is_said_only_where_the_engine_row_steers_it(
+        self,
+        hx: TestClient,
+        voices: dict[str, VoiceProfile],
+        calls: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The line follows the engine's row, as its session does: an
+        OpenAI engine whose row no longer steers speed shows none."""
+
+        async def unsteered(db: Any, model_id: str) -> list[str]:
+            return [s for s in live_engines.OPENAI_LIVE if s != "speed"]
+
+        monkeypatch.setattr(live_engines, "steers_of", unsteered)
+        calls.append("gpt-realtime-2.1")
+        speaks = one(hx.get(VOICES).text, "[data-speaks-as]")
+
+        assert text(one(speaks, "[data-speaking]")) == (
+            "On GPT Realtime 2.1: Marin · her style"
         )
 
     def test_speaks_as_switches_to_another_voice(

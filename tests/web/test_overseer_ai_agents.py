@@ -20,6 +20,7 @@ from app.components.web_frontend import overseer_ai_agents  # noqa: E402
 from app.components.web_frontend.routes.partials import (  # noqa: E402
     overseer_ai as partials,
 )
+from app.services.ai.domains.chat.agent_registry import Grantable  # noqa: E402
 from app.services.ai.domains.chat.context_modules import (  # noqa: E402
     serialize_context_module,
 )
@@ -102,10 +103,10 @@ def test_the_drawer_edits_the_definition(
     async def one_agent(db: Any, slug: str) -> dict[str, Any] | None:
         return AGENT if slug == "illiana" else None
 
-    async def grantable(db: Any) -> tuple[dict[str, Any], list[tuple[str, str]]]:
-        return (
-            dict.fromkeys(["search_transactions", "ledger", "save_memory"]),
-            [("user_facts", "User facts"), ("app_map", "App map")],
+    async def grantable(db: Any) -> Grantable:
+        return Grantable(
+            tools=["ledger", "save_memory", "search_transactions"],
+            modules=[("user_facts", "User facts"), ("app_map", "App map")],
         )
 
     monkeypatch.setattr(overseer_ai_agents, "agent_row", one_agent)

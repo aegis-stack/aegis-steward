@@ -1048,13 +1048,16 @@ class TestTheSettings:
     """Each provider's session settings, from one place."""
 
     def test_openai_speaks_her_voice_and_transcribes_what_you_said(self) -> None:
+        from app.services.ai.domains.voice.live_engines import OPENAI_LIVE
         from app.services.ai.domains.voice.session_settings import (
             INPUT_TRANSCRIPTION,
             session_settings,
         )
 
         voice = _voice({"openai": "cedar"}, speed=1.2)
-        assert session_settings("openai:gpt-realtime-2.1", voice, 1200) == {
+        assert session_settings(
+            "openai:gpt-realtime-2.1", voice, 1200, steering=OPENAI_LIVE
+        ) == {
             "openai_voice": "cedar",
             "input_transcription_model": INPUT_TRANSCRIPTION,
             "openai_output_speed": 1.2,
@@ -1066,10 +1069,22 @@ class TestTheSettings:
     def test_openai_speaks_no_faster_than_it_can(self) -> None:
         """OpenAI's realtime models take 0.25-1.5; the voice's own range is
         wider."""
+        from app.services.ai.domains.voice.live_engines import OPENAI_LIVE
         from app.services.ai.domains.voice.session_settings import session_settings
 
-        found = session_settings("openai:gpt-realtime-2.1", _voice(speed=2.0), None)
+        found = session_settings(
+            "openai:gpt-realtime-2.1", _voice(speed=2.0), None, steering=OPENAI_LIVE
+        )
         assert found["openai_output_speed"] == 1.5
+
+    def test_an_engine_whose_row_takes_no_speed_is_sent_none(self) -> None:
+        """The voice's speed goes where the engine's row says it steers one."""
+        from app.services.ai.domains.voice.session_settings import session_settings
+
+        found = session_settings(
+            "openai:gpt-realtime-2.1", _voice(speed=1.2), None, steering=["tone"]
+        )
+        assert "openai_output_speed" not in found
 
     def test_openai_takes_no_turn_for_a_noise(self) -> None:
         """A laptop's keys and room set off OpenAI's default detector: it

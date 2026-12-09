@@ -210,6 +210,18 @@ def call_voice(model: str, voices: dict[str, str]) -> str | None:
     return voice
 
 
+def paces(steers: list[str] | None) -> bool:
+    """Whether an engine whose row steers ``steers`` speaks at her speed."""
+    return "speed" in (steers or [])
+
+
+async def steers_of(session: AsyncSession, model_id: str) -> list[str]:
+    """What the engine on catalog model ``model_id`` steers; none without
+    one."""
+    engine = await queries.engine_for_model(session, model_id)
+    return list(engine.steers) if engine else []
+
+
 def is_gpt_live(model: str) -> bool:
     """GPT-Live, by its id bare ("gpt-live-1") or as Pydantic AI names it
     ("openai:gpt-live-1"): its own session settings."""

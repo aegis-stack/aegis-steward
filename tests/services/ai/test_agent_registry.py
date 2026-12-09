@@ -7,6 +7,7 @@ from app.services.ai.domains.chat.agent_registry import (
     AgentNotFoundError,
     InvalidAgentUpdateError,
     grant_agent,
+    grantable,
     list_agents,
     prompt_history,
     serialize_agent,
@@ -72,6 +73,26 @@ class TestGrants:
         assert updated.context_modules == ["app_map"]
         emptied = await update_agent("assistant", {"tools": []}, session=session)
         assert emptied.tools == []
+
+    async def test_grantable_is_tool_names_and_modules_by_priority(
+        self, session: AsyncSession
+    ) -> None:
+        """What the drawer offers: names, not rows, and each module as
+        (slug, name), lowest priority number first."""
+        session.add_all(
+            [
+                Tool(name="ledger"),
+                Tool(name="health"),
+                ContextModule(slug="late", name="Late", context_key="l", priority=90),
+                ContextModule(slug="early", name="Early", context_key="e", priority=5),
+            ]
+        )
+        await session.commit()
+
+        offered = await grantable(session)
+
+        assert offered.tools == ["health", "ledger"]
+        assert offered.modules == [("early", "Early"), ("late", "Late")]
 
     @pytest.mark.queryspy(allow_n_plus_one=True)  # edits in turn
     async def test_grant_and_revoke_touch_only_what_is_named(

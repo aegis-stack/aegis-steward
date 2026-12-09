@@ -7,13 +7,15 @@ agent loader's warm cache in every process on its next resolve, and every change
 and code only seeds it.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
+from pydantic import BaseModel
 from sqlmodel import Session
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.db import get_async_session
+from app.core.figures import FIGURES
 from app.core.log import logger
 from app.core.time import utcnow
 from app.services.ai.domains.chat import queries
@@ -62,10 +64,10 @@ def seed_agent(
     """Add an agent from its seed definition, with the seed as its first
     recorded prompt and the tools it names (``tools``) granted from
     ``tool_rows``: once, here. After that its grants are its rows, never
-    put back by a boot; a grant new to a seed reaches an existing agent
-    by a migration. A tool with no row (not registered here) is skipped
-    with a warning, so the tool rows are seeded first. The caller
-    commits."""
+    put back by a boot; a tool or module new to a seed reaches an existing
+    agent when it first appears in the install (``grant_new``). A tool
+    with no row (not registered here) is skipped with a warning, so the
+    tool rows are seeded first. The caller commits."""
     fields = dict(definition)
     named = fields.pop("tools", [])
     agent = Agent(**fields)
@@ -82,6 +84,39 @@ def seed_agent(
             agent_id=agent.id, system_prompt=agent.system_prompt, source="seed"
         )
     )
+
+
+def grant_new(
+    agents: Iterable[Agent],
+    definitions: Sequence[dict[str, Any]],
+    tools: Sequence[Tool],
+    modules: Sequence[str],
+) -> None:
+    """Grant ``tools`` and ``modules``, new to this install, to every agent
+    of ``agents`` (their tools loaded) whose seed definition names them,
+    existing agents included, each one granted stamped edited: a grant is
+    seeded once, when the thing granted first appears (``aegis add``, a
+    plugin, an update). One that was here before is never granted again,
+    so a grant taken off stays off. The caller commits."""
+    named = {definition["slug"]: definition for definition in definitions}
+    for agent in agents:
+        if (definition := named.get(agent.slug)) is None:
+            continue
+        held = [tool.name for tool in agent.tools]
+        listed = set(definition.get("tools", []))
+        new_tools = [t for t in tools if t.name in listed and t.name not in held]
+        listed = set(definition.get("context_modules", []))
+        joined = _joined(agent.context_modules, [m for m in modules if m in listed])
+        if not new_tools and joined == agent.context_modules:
+            continue
+        agent.tools.extend(new_tools)
+        agent.context_modules = joined
+        agent.updated_at = utcnow()
+
+
+def _joined(held: Sequence[str], names: Iterable[str]) -> list[str]:
+    """``held`` with each of ``names`` it lacks added after it, in order."""
+    return [*held, *(name for name in names if name not in held)]
 
 
 # An agent's two lengths, each a key of ``answer_length``.
@@ -118,21 +153,31 @@ def _validate_changes(changes: dict[str, Any], levels: list[str]) -> None:
             )
 
 
-async def grantable(
-    session: AsyncSession,
-) -> tuple[dict[str, Tool], list[tuple[str, str]]]:
-    """What an agent can be granted: every tool row by name, and every
-    context module as (slug, name): what the drawer offers."""
-    modules = await queries.context_modules_by_priority(session, active_only=False)
-    return await queries.tools_by_name(session), [(m.slug, m.name) for m in modules]
+class Grantable(BaseModel):
+    """What an agent can be granted: every tool's name, and every context
+    module as (slug, name), in priority order: what the drawer offers."""
+
+    model_config = FIGURES
+
+    tools: list[str]
+    modules: list[tuple[str, str]]
 
 
-async def _granted(
+async def grantable(session: AsyncSession) -> Grantable:
+    """What an agent can be granted, read now."""
+    return Grantable(
+        tools=await queries.tool_names(session),
+        modules=await queries.module_choices(session),
+    )
+
+
+async def _granted_tools(
     session: AsyncSession, agent: Agent, changes: dict[str, Any]
-) -> dict[str, Any]:
-    """``changes`` with its grants checked: each tool name its row, each
-    module one there is. Only a name the agent does not hold is looked up;
-    one with no row is refused, as it would grant nothing, silently."""
+) -> list[Tool] | None:
+    """The rows of the tools ``changes`` grants (None when it names no
+    tools), each tool and module it names checked: only a name the agent
+    does not hold is looked up; one with no row is refused, as it would
+    grant nothing, silently."""
     tools = changes.get("tools", [])
     modules = changes.get("context_modules", [])
     rows = {tool.name: tool for tool in agent.tools}
@@ -140,13 +185,10 @@ async def _granted(
         rows = await queries.tools_by_name(session)
     slugs = set(agent.context_modules)
     if set(modules) - slugs:
-        offered = await queries.context_modules_by_priority(session, active_only=False)
-        slugs |= {module.slug for module in offered}
+        slugs |= {slug for slug, _ in await queries.module_choices(session)}
     _known("tool", tools, rows.keys())
     _known("context module", modules, slugs)
-    if "tools" in changes:
-        changes = changes | {"tools": [rows[name] for name in tools]}
-    return changes
+    return [rows[name] for name in tools] if "tools" in changes else None
 
 
 def _known(kind: str, names: list[str], known: Collection[str]) -> None:
@@ -187,22 +229,13 @@ async def grant_agent(
     tools: Sequence[str] = (),
     context_modules: Sequence[str] = (),
     revoke: bool = False,
-    session: AsyncSession | None = None,
+    session: AsyncSession,
     source: str = "dashboard",
 ) -> Agent:
     """Give agent ``slug`` the ``tools`` and ``context_modules`` named, or
     take them off it (``revoke``); what else it holds stays. Read and
-    written in one session, so an edit made meanwhile is not undone."""
-    if session is None:
-        async with get_async_session() as owned_session:
-            return await grant_agent(
-                slug,
-                tools=tools,
-                context_modules=context_modules,
-                revoke=revoke,
-                session=owned_session,
-                source=source,
-            )
+    written in the one ``session``, so an edit made meanwhile is not
+    undone."""
     agent = await _agent(session, slug)
     held = {
         "tools": [tool.name for tool in agent.tools],
@@ -212,7 +245,7 @@ async def grant_agent(
     changes = {
         field: [name for name in held[field] if name not in names]
         if revoke
-        else [*held[field], *(name for name in names if name not in held[field])]
+        else _joined(held[field], names)
         for field, names in named.items()
         if names
     }
@@ -239,7 +272,8 @@ async def _apply(
     # Only an edit to a length reads what levels there are.
     asked = LENGTH_FIELDS & changes.keys()
     _validate_changes(changes, await queries.answer_levels(session) if asked else [])
-    changes = await _granted(session, agent, changes)
+    if (granted := await _granted_tools(session, agent, changes)) is not None:
+        changes = changes | {"tools": granted}
     assert agent.id is not None
     prompt = changes.get("system_prompt")
     if prompt is not None and prompt != agent.system_prompt:

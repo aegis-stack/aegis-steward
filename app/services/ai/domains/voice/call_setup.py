@@ -69,19 +69,22 @@ def unvoiced(voice: VoiceProfile, provider_id: str) -> str:
 
 
 def speaking(
-    voice: VoiceProfile, settings: Any, model: str | None = None
+    voice: VoiceProfile,
+    settings: Any,
+    model: str | None = None,
+    steers: list[str] | None = None,
 ) -> dict[str, Any]:
     """What of her a call takes: her voice on what speaks it (a realtime
     ``model``, else the setup's TTS), a note where she has none there
     (``voiced`` False), and her style and speed where it takes them.
-    Every engine takes her style; speed, OpenAI's realtime models (not
-    GPT-Live) and a chain's TTS (``realtime_calls``)."""
+    Every engine takes her style; speed, a realtime model whose engine
+    row ``steers`` it (``paces``, as its session does) and a chain's TTS."""
     from app.services.ai.domains.voice import live_engines
 
     if model:
         provider = by.value if (by := live_engines.voiced_by(model)) else None
         said = live_engines.call_voice(model, voice.voices)
-        paced = model.startswith("openai:") and not live_engines.is_gpt_live(model)
+        paced = live_engines.paces(steers)
     else:
         provider = _models(settings)["tts_provider"]
         said = voice.voices.get(provider)
@@ -98,11 +101,12 @@ def speaking(
     return {"said": unvoiced(voice, provider), "voiced": False, "takes": takes}
 
 
-def speaks_as(model: str, voice: VoiceProfile | None) -> str:
-    """What a realtime ``model`` speaks in, as one line (``speaking``)."""
+def speaks_as(model: str, voice: VoiceProfile | None, steers: list[str]) -> str:
+    """What a realtime ``model``, its engine steering ``steers``, speaks in,
+    as one line (``speaking``)."""
     if voice is None:
         return "speaks in its own voice"
-    line = speaking(voice, None, model)
+    line = speaking(voice, None, model, steers)
     return f"speaks as {line['said']}" if line["voiced"] else line["said"]
 
 

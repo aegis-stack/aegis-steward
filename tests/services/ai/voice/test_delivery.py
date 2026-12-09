@@ -23,7 +23,12 @@ from app.services.ai.domains.voice.delivery import (
     wording,
 )
 from app.services.ai.domains.voice.live_engines import GEMINI_LIVE, OPENAI_LIVE
-from app.services.ai.models.voice import VoicePace, VoiceProfile, VoiceStyle
+from app.services.ai.models.voice import (
+    VoiceAccent,
+    VoicePace,
+    VoiceProfile,
+    VoiceStyle,
+)
 
 
 def test_a_style_fills_in_how_it_is_said() -> None:
@@ -128,6 +133,24 @@ async def test_a_new_table_starts_with_the_seeds(
     assert styles() == delivery.SEEDED_STYLES
     on = SimpleNamespace(TTS_DELIVERY={"accent": "british"})
     assert delivery.locale(on) == delivery.SEEDED_LOCALES["british"]
+
+
+async def test_an_accents_locale_is_its_rows_as_edited(
+    async_db_session: AsyncSession,
+) -> None:
+    """Read with the dials, in the one read: an edited locale is the one a
+    live model is told."""
+    british = col(VoiceAccent.key) == "british"
+    await async_db_session.exec(
+        update(VoiceAccent).where(british).values(locale="en-IE")
+    )
+    await async_db_session.commit()
+
+    await profiles.active_settings(async_db_session, settings)
+
+    assert delivery.locale(SimpleNamespace(TTS_DELIVERY={"accent": "british"})) == (
+        "en-IE"
+    )
 
 
 def test_every_seeded_accent_has_its_locale() -> None:
