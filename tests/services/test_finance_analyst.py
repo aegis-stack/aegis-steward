@@ -1426,6 +1426,8 @@ class TestTheDeepDiveAgent:
     def test_it_has_its_own_slug(self) -> None:
         assert analyst.DEEP_DIVE_AGENT_SLUG != analyst.ANALYST_AGENT_SLUG
 
+    # The seed reads the agents to grant what is new; the test reads them back.
+    @pytest.mark.queryspy(allow_n_plus_one=True)
     def test_it_seeds_alongside_the_daily_analyst(self, db_session: Session) -> None:
         load_agent_registry_fixtures(db_session)
         db_session.commit()

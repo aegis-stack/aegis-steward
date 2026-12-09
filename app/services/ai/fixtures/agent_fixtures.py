@@ -13,6 +13,7 @@ context module the default agent always has (``app_map``).
 from collections.abc import Sequence
 from typing import Any
 
+from sqlalchemy.orm import selectinload
 from sqlmodel import Session, select
 
 from app.core import discovery
@@ -23,7 +24,7 @@ from app.services.ai.domains.chat.agent_loader import (
     DEFAULT_AGENT_SLUG,
     default_agent_config,
 )
-from app.services.ai.domains.chat.agent_registry import seed_agent
+from app.services.ai.domains.chat.agent_registry import grant_new, seed_agent
 from app.services.ai.domains.chat.builtin_fetchers import APP_MAP
 from app.services.ai.domains.chat.sentiment import (
     SENTIMENT_AGENT_SLUG,
@@ -62,12 +63,15 @@ def app_map_module_definition() -> dict[str, Any]:
     }
 
 
-def default_agent_definition() -> dict[str, Any]:
-    """The seed row for the default agent.
+def default_agent_definition(
+    tools: Sequence[str] = (), modules: Sequence[str] = ()
+) -> dict[str, Any]:
+    """The seed row for the default agent, granted another service's
+    ``tools`` and ``modules`` too.
 
-    Built from the loader's in-code config so the DB source and the
-    memory-mode fallback can never drift: same prompt, same sampling
-    values (captured from settings at seed time).
+    Built from the loader's in-code config, so the row and the fallback
+    for a missing one share a prompt and sampling (captured from settings
+    at seed time); another service's grants reach the row alone.
     """
     config = default_agent_config()
     return {
@@ -79,9 +83,9 @@ def default_agent_definition() -> dict[str, Any]:
         "system_prompt": config.system_prompt,
         "temperature": config.temperature,
         "max_tokens": config.max_tokens,
-        "context_modules": list(config.context_modules),
+        "context_modules": [*config.context_modules, *modules],
         "knowledge_base_ids": list(config.knowledge_base_ids),
-        "tools": list(config.tool_names),
+        "tools": [*config.tool_names, *tools],
         "is_active": True,
         "code_mode": config.code_mode,
     }
@@ -147,11 +151,14 @@ def reviewer_agent_definition() -> dict[str, Any]:
     }
 
 
-def built_in_agents() -> list[dict[str, Any]]:
-    """Every agent the AI service seeds."""
+def built_in_agents(
+    tools: Sequence[str] = (), modules: Sequence[str] = ()
+) -> list[dict[str, Any]]:
+    """Every agent the AI service seeds, the default one granted another
+    service's ``tools`` and ``modules`` too."""
     folds = discovery.present("app.services.ai.domains.chat.summary")
     return [
-        default_agent_definition(),
+        default_agent_definition(tools, modules),
         sentiment_agent_definition(),
         *([summarizer_agent_definition()] if folds else []),
         reviewer_agent_definition(),
@@ -176,11 +183,17 @@ def load_agent_fixtures(
     session: Session,
     agents: Sequence[dict[str, Any]] = (),
     modules: Sequence[dict[str, Any]] = (),
+    *,
+    assistant_tools: Sequence[str] = (),
+    assistant_modules: Sequence[str] = (),
 ) -> dict[str, int]:
     """Seed the tool rows, the built-in agents with ``agents`` (another
-    service's) and ``modules``, skipping rows that already exist: one
-    lookup each, and re-running against a seeded database adds nothing and
-    never mutates an existing (possibly user-edited) row.
+    service's) and ``modules``, the default agent granted
+    ``assistant_tools`` and ``assistant_modules`` (another service's),
+    skipping rows that already exist: one lookup each, and re-running
+    against a seeded database adds nothing and never mutates an existing
+    (possibly user-edited) row. A tool or module row new this boot is
+    granted to the agents whose definitions name it (``grant_new``).
 
     Returns the counts of agents, tool rows and modules added.
     """
@@ -199,11 +212,24 @@ def load_agent_fixtures(
     tool_rows |= {tool.name: tool for tool in new_tools}
     if new_tools:
         logger.info(f"Seeded {len(new_tools)} tool row(s) from the registry")
-    added = seed_missing_agents(session, [*built_in_agents(), *agents], tool_rows)
+    definitions = [*built_in_agents(assistant_tools, assistant_modules), *agents]
+    added = seed_missing_agents(session, definitions, tool_rows)
     # The app map's row only when an agent is new: a re-seed with no other
     # modules looks nothing up.
     wanted = [*modules, *([app_map_module_definition()] if added else [])]
-    modules_added = seed_rows(session, ContextModule, "slug", wanted) if wanted else 0
-    if new_tools or added or modules_added:
+    new_modules = [
+        row["slug"]
+        for row in (seed_rows(session, ContextModule, "slug", wanted) if wanted else [])
+    ]
+    # The agents are read only when a definition names a new tool or module.
+    named = {
+        n
+        for d in definitions
+        for n in [*d.get("tools", []), *d.get("context_modules", [])]
+    }
+    if named & {*(tool.name for tool in new_tools), *new_modules}:
+        agents_now = session.exec(select(Agent).options(selectinload(Agent.tools)))  # type: ignore[arg-type]
+        grant_new(agents_now.all(), definitions, new_tools, new_modules)
+    if new_tools or added or new_modules:
         session.commit()
-    return {"agents": added, "tools": len(new_tools), "modules": modules_added}
+    return {"agents": added, "tools": len(new_tools), "modules": len(new_modules)}

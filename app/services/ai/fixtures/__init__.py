@@ -12,6 +12,7 @@ from app.services.finance.service import (
     context_module_definitions,
     finance_agent_definitions,
 )
+from app.services.mail.tools import DEFAULT_AGENT_TOOLS as MAIL_TOOLS
 
 
 def load_agent_registry_fixtures(session: Session) -> dict[str, int]:
@@ -19,13 +20,17 @@ def load_agent_registry_fixtures(session: Session) -> dict[str, int]:
 
     Split out from the full set because startup runs it on every boot: the
     LLM catalog fixtures are a much larger static seed and belong to their
-    own (rarer) path.
+    own (rarer) path. Service-owned agents and modules seed with the
+    built-in ones, in one lookup each: a project that has the finance
+    service gets its analyst without a second seeding step. A service's
+    tools for the default agent (Overseer's chat) join her seed: granted
+    when they first appear (``grant_new``).
     """
-    # Service-owned agents and modules seed with the built-in ones, in one
-    # lookup each: a project that has the finance service gets its analyst
-    # without a second seeding step.
     return load_agent_fixtures(
-        session, finance_agent_definitions(), context_module_definitions()
+        session,
+        finance_agent_definitions(),
+        context_module_definitions(),
+        assistant_tools=MAIL_TOOLS,
     )
 
 

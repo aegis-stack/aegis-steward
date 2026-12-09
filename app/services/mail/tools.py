@@ -53,6 +53,11 @@ async def arrivals(days: int = 1) -> Arrivals:
     return Arrivals(mailbox=mailbox, days=found[: max(days, 1)])
 
 
+# What the default agent, Overseer's chat, is granted when this tool first
+# appears: registering a tool grants it to nobody (asked "what came in by
+# mail?", she had no such tool, 2026-11-20).
+DEFAULT_AGENT_TOOLS = ("arrivals",)
+
 register_tool(
     "arrivals",
     arrivals,

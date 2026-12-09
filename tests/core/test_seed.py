@@ -20,7 +20,7 @@ def test_inserts_only_the_missing_rows(db_session: Session) -> None:
     )
     db_session.commit()
 
-    assert added == 1
+    assert [row["slug"] for row in added] == ["new"]
     slugs = sorted(db_session.exec(select(ContextModule.slug)).all())
     assert slugs == ["new", "present"]
 
@@ -34,7 +34,7 @@ def test_an_edited_row_survives_reseeding(db_session: Session) -> None:
     db_session.add(row)
     db_session.commit()
 
-    assert seed_rows(db_session, ContextModule, "slug", [_module("kept")]) == 0
+    assert seed_rows(db_session, ContextModule, "slug", [_module("kept")]) == []
     assert db_session.exec(select(ContextModule)).one().prompt_content == "edited"
 
 

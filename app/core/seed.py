@@ -46,11 +46,12 @@ def seed_rows(
     key: str | tuple[str, ...],
     rows: Sequence[dict[str, Any]],
     *where: ColumnElement[bool],
-) -> int:
-    """Add the missing rows (see ``missing_rows``); the caller commits."""
+) -> list[dict[str, Any]]:
+    """Add the missing rows (see ``missing_rows``) and say which; the
+    caller commits."""
     missing = missing_rows(session, model, key, rows, *where)
     session.add_all([model(**row) for row in missing])
-    return len(missing)
+    return missing
 
 
 def seeded_on_create(

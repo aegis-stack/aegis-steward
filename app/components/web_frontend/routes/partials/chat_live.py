@@ -44,6 +44,7 @@ from pydantic_ai.messages import (
 
 from app.components.backend.api.ai.service import ai_service
 from app.components.web_frontend import chat_surface as chat
+from app.components.web_frontend.chat_models import calling_engine
 from app.components.web_frontend.chat_surface import ChatSurface
 from app.core.chat_transcript import trace_label
 from app.core.concurrency import background
@@ -71,11 +72,13 @@ from .chat_live_lines import CUES, SEEN_CHARS, TIME_UP, opening, say
 # it, the assistant is cued to wrap up; at it, the call ends and the page
 # is told why.
 WRAP_UP_SECONDS = 20.0
-# Until she starts her opening, the caller goes on as silence: GPT-Live's
-# voice answered an "um" heard before its greeting began, then said the
-# greeting too (2026-11-16). Heard past this however it went, so a lost
-# opening never leaves the call deaf.
+# Until the page plays her opening, the caller goes on as silence: GPT-Live
+# answered an "um" heard before its greeting (2026-11-16), and the ring's
+# tail and her first words through the speakers, before echo cancelling
+# settles, took turns (2026-12-09). Heard past this however it went, so a
+# lost opening never leaves the call deaf; once she plays, a beat later.
 DEAF_UNTIL_OPENED_SECONDS = 15.0
+HEARD_AFTER_ANSWER_SECONDS = 1.0
 
 # How a call the gate let through ended (``ChatSurface.on_call_end``): as
 # ``drive`` says (the page or the provider hung up, it failed), or the
@@ -89,7 +92,7 @@ async def _engine_now() -> tuple[LiveEngine | None, dict[str, Any] | None]:
     it: its name, and its rate a second where it bills by time (the bar
     ticks it). Its own short session: a call writes in others."""
     async with get_async_session() as db:
-        engine = await live_engines.resolve(db, settings.VOICE_LIVE_ENGINE)
+        engine = await calling_engine(db)
         info = engine and {
             "label": engine.llm.title,
             "per_second": await live_engines.per_second(db, engine),
@@ -240,13 +243,10 @@ async def _carry(
         }
     )
 
-    # Her first word ends it early (``DEAF_UNTIL_OPENED_SECONDS``).
     deaf_until = asyncio.get_running_loop().time() + DEAF_UNTIL_OPENED_SECONDS
 
     async def speak() -> None:
-        nonlocal deaf_until
         async for chunk in session.stream_audio():
-            deaf_until = 0.0
             await ws.send_bytes(chunk)
 
     def heard(audio: bytes) -> bytes:
@@ -258,6 +258,7 @@ async def _carry(
     looks: set[asyncio.Task[None]] = set()
 
     async def listen() -> None:
+        nonlocal deaf_until
         while True:
             message = await ws.receive()
             if message["type"] == "websocket.disconnect":
@@ -275,6 +276,12 @@ async def _carry(
                 )
                 looks.add(looking)
                 looking.add_done_callback(looks.discard)
+            elif said.get("type") == "answered":  # never deaf again once heard
+                now = asyncio.get_running_loop().time()
+                deaf_until = min(deaf_until, now + HEARD_AFTER_ANSWER_SECONDS)
+            elif said.get("type") == "played":  # talked over: heard this far
+                if await realtime_calls.cut_where_heard(session, said.get("bytes")):
+                    await _send(ws, {"type": "interrupted"})
             elif cue := _cue(said):
                 await say(session, cue, as_app=as_app)
 

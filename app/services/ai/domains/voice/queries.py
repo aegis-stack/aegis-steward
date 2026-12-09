@@ -1,7 +1,7 @@
 """Reads for the voice domain: which profiles exist, which is active, the
 call setup, how terms are said and what each delivery choice says."""
 
-from sqlalchemy import literal, union_all
+from sqlalchemy import String, cast, literal, null, union_all
 from sqlalchemy.orm import selectinload
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -170,28 +170,35 @@ async def first_word_waits(
     return [int(ms) for ms in rows.all()]
 
 
-async def dial_choices(session: AsyncSession) -> dict[str, dict[str, str | None]]:
-    """Each dial's choices, in order, as what each tells the model: every
-    dial's table in one read."""
+async def dial_choices(
+    session: AsyncSession,
+) -> tuple[dict[str, dict[str, str | None]], dict[str, str]]:
+    """Each dial's choices, in order, as what each tells the model, and each
+    accent's locale by its key (one with none left out): every dial's table
+    in one read."""
     each = [
-        select(literal(dial).label("dial"), table.key, table.text, table.sort_order)
+        select(
+            literal(dial).label("dial"),
+            table.key,
+            table.text,
+            table.sort_order,
+            # Only an accent has a locale; typed, so every dial's union agrees.
+            (
+                col(VoiceAccent.locale)
+                if table is VoiceAccent
+                else cast(null(), String)
+            ).label("locale"),
+        )
         for dial, table in DIAL_TABLES.items()
     ]
     rows = await session.exec(union_all(*each).order_by("dial", "sort_order"))  # type: ignore[call-overload]
     choices: dict[str, dict[str, str | None]] = {dial: {} for dial in DIAL_TABLES}
-    for dial, key, text, _order in rows.all():
+    locales: dict[str, str] = {}
+    for dial, key, text, _order, locale in rows.all():
         choices[dial][key] = text
-    return choices
-
-
-async def accent_locales(session: AsyncSession) -> dict[str, str]:
-    """Each accent's locale, by its key (one with none is left out)."""
-    found = await session.exec(
-        select(VoiceAccent.key, VoiceAccent.locale).where(
-            col(VoiceAccent.locale).is_not(None)
-        )
-    )
-    return dict(found.all())  # type: ignore[arg-type]
+        if locale:
+            locales[key] = locale
+    return choices, locales
 
 
 async def voice_lines(session: AsyncSession) -> dict[str, str]:

@@ -23,7 +23,6 @@ if TYPE_CHECKING:
         grantable,
         list_agents,
         prompt_history,
-        seed_agent,
         serialize_agent,
         update_agent,
     )

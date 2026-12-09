@@ -158,7 +158,8 @@ def deep_dive_agent_definition() -> dict[str, Any]:
 
 # The chat agent's data surface: the finance host tools registered by
 # ``app.services.finance.tools``, granted when her agent is seeded
-# (``seed_agent``).
+# (``seed_agent``) and, a tool added later, when its row first appears
+# (``grant_new``).
 FINANCE_CHAT_TOOL_NAMES = (
     "ledger",
     # The rows, when the question names one: a payee, an amount, a date.
@@ -341,7 +342,9 @@ def finance_voice_agent_definition() -> dict[str, Any]:
 
 def finance_agent_definitions() -> tuple[dict[str, Any], ...]:
     """Every finance agent the app seeds. A seed only reaches a fresh
-    install: after that the agent row is the prompt (#355)."""
+    install: after that the agent row is the prompt (#355), and a tool or
+    module it names reaches the row only when that tool or module first
+    appears (``grant_new``)."""
     return (
         analyst_agent_definition(),
         deep_dive_agent_definition(),
