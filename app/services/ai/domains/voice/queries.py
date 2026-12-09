@@ -183,10 +183,14 @@ async def dial_choices(session: AsyncSession) -> dict[str, dict[str, str | None]
     return choices
 
 
-async def accent_locales(session: AsyncSession) -> dict[str, str | None]:
-    """Each accent's locale, by its key."""
-    found = await session.exec(select(VoiceAccent.key, VoiceAccent.locale))
-    return dict(found.all())
+async def accent_locales(session: AsyncSession) -> dict[str, str]:
+    """Each accent's locale, by its key (one with none is left out)."""
+    found = await session.exec(
+        select(VoiceAccent.key, VoiceAccent.locale).where(
+            col(VoiceAccent.locale).is_not(None)
+        )
+    )
+    return dict(found.all())  # type: ignore[arg-type]
 
 
 async def voice_styles(session: AsyncSession) -> list[VoiceStyle]:

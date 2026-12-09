@@ -229,21 +229,14 @@ def card_tools() -> Generator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _fresh_said(monkeypatch: pytest.MonkeyPatch) -> None:
+def _fresh_said() -> None:
     """Each test starts from the seeded pronunciations and delivery text, as
     a process with no table read: a test that loads or edits the rows
     cannot leak them."""
     from app.services.ai.domains.voice import delivery, spoken
 
-    for module, name in (
-        (spoken, "_said"),
-        (delivery, "_dials"),
-        (delivery, "_styles"),
-        (delivery, "_locales"),
-    ):
-        monkeypatch.setattr(module, name, {})
-    spoken.use(spoken.SEEDED)
-    delivery.use(delivery.SEEDED_DIALS, delivery.SEEDED_STYLES, delivery.SEEDED_LOCALES)
+    spoken.reseed()
+    delivery.reseed()
 
 
 @pytest.fixture(autouse=True)

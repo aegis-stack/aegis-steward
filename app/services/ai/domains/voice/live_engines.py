@@ -23,8 +23,8 @@ from app.services.ai.domains.spend import calls
 from app.services.ai.domains.voice import queries
 from app.services.ai.domains.voice.catalog import (
     GEMINI_PREBUILT,
-    LIVE_STEERS,
-    steers,
+    GEMINI_STEERS,
+    OPENAI_STEERS,
 )
 from app.services.ai.domains.voice.models import TTS_ORGS, TTSProvider
 from app.services.ai.models.provider_names import LOCAL_PROVIDERS
@@ -102,10 +102,17 @@ GPT_LIVE_MANNERS = (
     "they cut in, stop and answer what they said."
 )
 
+# What a seeded engine's voice steers (``LiveEngine.steers``): Gemini Live
+# takes an accent in its instructions ("with a French accent", its Live
+# API docs), unlike Gemini's TTS, and holds it only in its locale.
+OPENAI_LIVE = OPENAI_STEERS
+GEMINI_LIVE = [*GEMINI_STEERS, "accent", "locale"]
+
 # The engines a fresh app offers, by catalog model id.
 ENGINE_SEEDS: tuple[dict[str, Any], ...] = (
     {
         "key": "gemini-live",
+        "steers": GEMINI_LIVE,
         "model": "gemini-3.8-live",
         "note": "turn-taking, the agent's own brain; billed by its tokens",
         "instructions": LIVE_CALL_INSTRUCTIONS,
@@ -114,6 +121,7 @@ ENGINE_SEEDS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "gpt-realtime-2.1",
+        "steers": OPENAI_LIVE,
         "model": "gpt-realtime-2.1",
         "note": "turn-taking, the agent's own brain; billed by its tokens",
         "instructions": LIVE_CALL_INSTRUCTIONS,
@@ -122,6 +130,7 @@ ENGINE_SEEDS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "gpt-realtime-2.1-mini",
+        "steers": OPENAI_LIVE,
         "model": "gpt-realtime-2.1-mini",
         "note": "turn-taking, cheapest",
         "instructions": LIVE_CALL_INSTRUCTIONS,
@@ -130,6 +139,7 @@ ENGINE_SEEDS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "gpt-live",
+        "steers": OPENAI_LIVE,
         "model": "gpt-live-1",
         "note": "full duplex; billed by the minute",
         "instructions": LIVE_CALL_INSTRUCTIONS,
@@ -186,14 +196,6 @@ def voiced_by(model: str) -> TTSProvider | None:
     """The speaking provider whose voices a realtime ``model`` speaks;
     None for a vendor with none to pick."""
     return VOICED_BY.get(model.partition(":")[0])
-
-
-def live_steers(model: str) -> list[str]:
-    """What a realtime ``model``'s delivery instructions steer: the
-    catalog's where it lists the model, else its vendor's for live models
-    (``LIVE_STEERS``: most are not in the speech catalog)."""
-    by = voiced_by(model)
-    return steers(split_model(model)[1]) or (LIVE_STEERS.get(by, []) if by else [])
 
 
 def call_voice(model: str, voices: dict[str, str]) -> str | None:
@@ -268,6 +270,7 @@ async def choose(
             llm_id=llm_id,
             instructions=lent.get("instructions"),
             voice_instructions=lent.get("voice_instructions"),
+            steers=lent.get("steers", []) if mode == "realtime" else [],
             max_output_tokens=lent.get("max_output_tokens")
             if mode == "realtime"
             else None,

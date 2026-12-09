@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from sqlalchemy import JSON, Column
 from sqlmodel import Field, Relationship, SQLModel
 
 from app.core.time import utcnow
@@ -38,6 +39,13 @@ class LiveEngine(SQLModel, table=True):
     # What its voice is told, where the engine's voice is a model of its own
     # (GPT-Live's): how it hands off and takes turns.
     voice_instructions: str | None = None
+    # What its voice's delivery instructions steer (``delivery.spoken_by``:
+    # "accent", "tone"...), and "locale" where it takes her accent's locale
+    # (Gemini Live's language code). Nothing for a chain: its TTS steers.
+    steers: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
+    )
     # A hard cap on one spoken reply, where the engine takes one.
     max_output_tokens: int | None = Field(default=None, ge=1)
     is_enabled: bool = True

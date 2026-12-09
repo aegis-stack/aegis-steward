@@ -457,7 +457,7 @@ def design_settings(picked: Design, settings: Any) -> Any:
     provider = voice.provider_id if voice else settings.TTS_PROVIDER
     return settings.model_copy(
         update={
-            "TTS_SPEED": _fit(picked.speed, _spoken_on(picked, settings.TTS_MODEL)),
+            "TTS_SPEED": _columns(picked, settings.TTS_MODEL)["tts_speed"],
             **voiced(picked.delivery, None),
             "TTS_VOICES": {**settings.TTS_VOICES, provider: picked.voice},
             "TTS_VOICE": picked.voice,

@@ -1048,13 +1048,13 @@ class TestTheSettings:
     """Each provider's session settings, from one place."""
 
     def test_openai_speaks_her_voice_and_transcribes_what_you_said(self) -> None:
-        from app.services.ai.domains.voice.realtime_calls import (
+        from app.services.ai.domains.voice.session_settings import (
             INPUT_TRANSCRIPTION,
-            _model_settings,
+            session_settings,
         )
 
         voice = _voice({"openai": "cedar"}, speed=1.2)
-        assert _model_settings("openai:gpt-realtime-2.1", voice, 1200) == {
+        assert session_settings("openai:gpt-realtime-2.1", voice, 1200) == {
             "openai_voice": "cedar",
             "input_transcription_model": INPUT_TRANSCRIPTION,
             "openai_output_speed": 1.2,
@@ -1066,28 +1066,28 @@ class TestTheSettings:
     def test_openai_speaks_no_faster_than_it_can(self) -> None:
         """OpenAI's realtime models take 0.25-1.5; the voice's own range is
         wider."""
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.session_settings import session_settings
 
-        found = _model_settings("openai:gpt-realtime-2.1", _voice(speed=2.0), None)
+        found = session_settings("openai:gpt-realtime-2.1", _voice(speed=2.0), None)
         assert found["openai_output_speed"] == 1.5
 
     def test_openai_takes_no_turn_for_a_noise(self) -> None:
         """A laptop's keys and room set off OpenAI's default detector: it
         answered noise with "what's next?" and cut in on a pause mid-thought.
         Noise filtered for a laptop mic; a turn ends when the thought does."""
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.session_settings import session_settings
 
-        found = _model_settings("openai:gpt-realtime-2.1", _voice(), None)
+        found = session_settings("openai:gpt-realtime-2.1", _voice(), None)
         assert found["openai_input_noise_reduction"] == "far_field"
         assert found["openai_turn_detection"]["type"] == "semantic_vad"
 
     def test_gemini_keeps_its_own_voice_and_transcription(self) -> None:
         """Gemini transcribes by default and has no OpenAI voices; sending
         OpenAI's settings would name a voice it does not have."""
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.session_settings import session_settings
 
         voice = _voice({"openai": "cedar"})
-        assert _model_settings("google:gemini-3.8-live", voice, 1200) == {
+        assert session_settings("google:gemini-3.8-live", voice, 1200) == {
             "max_tokens": 1200,
             "google_vad": {
                 "start_sensitivity": "low",
@@ -1099,7 +1099,7 @@ class TestTheSettings:
     def test_a_call_speaks_her_voice_for_its_vendor(self) -> None:
         """One voice, a voice per engine: Gemini Live speaks her Gemini
         voice, OpenAI her OpenAI one, from the same profile."""
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.session_settings import session_settings
 
         voice = _voice(
             {
@@ -1109,11 +1109,11 @@ class TestTheSettings:
             }
         )
         assert (
-            _model_settings("google:gemini-3.8-live", voice, None)["google_voice"]
+            session_settings("google:gemini-3.8-live", voice, None)["google_voice"]
             == "Kore"
         )
         assert (
-            _model_settings("openai:gpt-realtime-2.1", voice, None)["openai_voice"]
+            session_settings("openai:gpt-realtime-2.1", voice, None)["openai_voice"]
             == "marin"
         )
 
@@ -1126,13 +1126,27 @@ class TestTheSettings:
     ) -> None:
         """Gemini Live conditions its voice on en-US unless told a locale,
         over the accent her instructions ask for; none picked, none set."""
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.live_engines import GEMINI_LIVE
+        from app.services.ai.domains.voice.session_settings import session_settings
 
         voice = _voice({"gemini": "Kore"})
         voice.TTS_DELIVERY = {"accent": accent}
-        found = _model_settings("google:gemini-3.8-live", voice, None)
+        found = session_settings(
+            "google:gemini-3.8-live", voice, None, steering=GEMINI_LIVE
+        )
 
         assert found.get("google_language_code") == locale
+
+    def test_an_engine_that_takes_no_locale_is_sent_none(self) -> None:
+        """Only an engine whose row says it takes one ("locale" in its
+        steers): an older Gemini Live picks its language itself."""
+        from app.services.ai.domains.voice.session_settings import session_settings
+
+        voice = _voice({"gemini": "Kore"})
+        voice.TTS_DELIVERY = {"accent": "british"}
+        found = session_settings("google:gemini-2.5-live", voice, None, steering=[])
+
+        assert "google_language_code" not in found
 
     async def test_a_locale_edited_on_its_row_is_the_one_set(
         self, async_db_session: AsyncSession
@@ -1141,7 +1155,7 @@ class TestTheSettings:
 
         from app.core.config import settings
         from app.services.ai.domains.voice import profiles
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.session_settings import session_settings
         from app.services.ai.models.voice import VoiceAccent
 
         await async_db_session.exec(
@@ -1153,27 +1167,29 @@ class TestTheSettings:
         voice = _voice({"gemini": "Kore"})
         voice.TTS_DELIVERY = {"accent": "british"}
 
-        found = _model_settings("google:gemini-3.8-live", voice, None)
+        found = session_settings(
+            "google:gemini-3.8-live", voice, None, steering=["locale"]
+        )
         assert found["google_language_code"] == "en-IE"
 
     def test_a_voice_with_none_for_the_vendor_leaves_the_model_its_own(self) -> None:
         """No voice made up for her: a profile with nothing on OpenAI lets
         the model speak its default, and the voice dialog says she has none
         there (``chat_calls``)."""
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.session_settings import session_settings
 
         voice = _voice({"local_server": "local_server:af_heart"})
-        assert "openai_voice" not in _model_settings("openai:gpt-live-1", voice, None)
-        assert "openai_voice" not in _model_settings(
+        assert "openai_voice" not in session_settings("openai:gpt-live-1", voice, None)
+        assert "openai_voice" not in session_settings(
             "openai:gpt-realtime-2.1", voice, None
         )
 
     def test_gemini_waits_out_a_breath_mid_thought(self) -> None:
         """Quick to end a turn, but not on a pause mid-sentence: Google's
         advice against cutting in is 500-800ms of silence."""
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.session_settings import session_settings
 
-        vad = _model_settings("google:gemini-3.8-live", _voice(), None)["google_vad"]
+        vad = session_settings("google:gemini-3.8-live", _voice(), None)["google_vad"]
         assert vad["silence_duration_ms"] == 800
 
     def test_gpt_live_through_pydantic_ai_is_told_how_to_speak(self) -> None:
@@ -1181,9 +1197,9 @@ class TestTheSettings:
         the call manners as its own instructions (her agent's prompt goes
         to the backend that does the work); it has no token limit, no
         speed and no Realtime transcription setting."""
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.session_settings import session_settings
 
-        assert _model_settings(
+        assert session_settings(
             "openai:gpt-live-1",
             _voice({"openai": "cedar"}, speed=1.2),
             1200,
@@ -1195,9 +1211,9 @@ class TestTheSettings:
         never decided you had finished, and never answered - you could not
         be heard until you hung up and called back (2026-09-30). Stricter
         about what starts a turn, quicker to end one."""
-        from app.services.ai.domains.voice.realtime_calls import _model_settings
+        from app.services.ai.domains.voice.session_settings import session_settings
 
-        vad = _model_settings("google:gemini-3.8-live", _voice(), None)["google_vad"]
+        vad = session_settings("google:gemini-3.8-live", _voice(), None)["google_vad"]
         assert (vad["start_sensitivity"], vad["end_sensitivity"]) == ("low", "high")
 
 
