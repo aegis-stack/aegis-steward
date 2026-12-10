@@ -216,6 +216,9 @@ class Server:
     # voices are cloned (``clone_of``).
     blends: bool = False
     clonable: bool = False
+    # What its named voices are, as a list of profiles calls them
+    # (``kind_of``).
+    named: str = ""
     # The field a delivery goes in; None for a server that takes none.
     delivery: str | None = None
     # The rate of the raw PCM it streams (``streamed`` asks for it), for a
@@ -283,6 +286,7 @@ SERVERS = {
         whole={"stream": False},  # it streams unless told not to
         blends=True,
         clonable=True,
+        named="Kokoro",
     ),
 }
 # The one SPEECH_SERVER names so far, so the catalog's from the start.
@@ -301,6 +305,7 @@ SPOKEN = {
             voices=tuple(QWEN_VOICES),
             described=_qwen,
             kinds={QWEN_DESIGN: DESIGNED, QWEN_BASE: CLONED},
+            named="Qwen speaker",
             # A piece each half second: its own default (2 s) held the first audio
             # back as long.
             streamed={
@@ -353,6 +358,23 @@ def clone_of(voice_id: str) -> str | None:
     its own server's voices are not cloned."""
     on = server_of(voice_id)
     return CLONER.prefix + CLONED + voice_id if on and on.clonable else None
+
+
+def kind_of(voice_id: str) -> str | None:
+    """What kind of voice ``voice_id`` is: a clone, the one its delivery
+    describes, a blend, else one its server names (``Server.named``); None
+    for a voice of no server of yours (its provider says what it is)."""
+    on = server_of(voice_id)
+    if on is None:
+        return None
+    name = served_as(voice_id)
+    if cloned_from(name)[0]:
+        return "clone"
+    if name == DESIGNED:
+        return "designed"
+    if on.blends and len(parts(name)) > 1:
+        return "blend"
+    return on.named
 
 
 def blender(voice_id: str) -> Server | None:
