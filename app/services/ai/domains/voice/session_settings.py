@@ -41,7 +41,7 @@ def session_settings(
                 settings["openai_live_instructions"] = instructions
             return settings
         settings["input_transcription_model"] = INPUT_TRANSCRIPTION
-        if paces(steering):
+        if paces(model, steering):
             low, high = OPENAI_SPEEDS
             settings["openai_output_speed"] = min(max(voice.TTS_SPEED, low), high)
         # Sounds took its turn: a laptop's keys and room set off the default

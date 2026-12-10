@@ -131,14 +131,10 @@ def hearing(model_id: str) -> dict[str, str]:
     return {"stt_model": model_id, "stt_provider": heard.provider_id} if heard else {}
 
 
-def speaking(model_id: str) -> dict[str, str]:
-    """The columns a speaking model sets on a voice: it and its own
-    provider; none for a model the catalog does not know or one with no
-    voices."""
-    found = get_tts_model(model_id)
-    if not (found and get_tts_voices(model_id=model_id)):
-        return {}
-    return {"tts_model": model_id, "tts_provider": found.provider_id}
+def speaking(model_id: str) -> bool:
+    """Whether ``model_id`` is a speaking model: one the catalog knows,
+    with voices."""
+    return bool(get_tts_model(model_id) and get_tts_voices(model_id=model_id))
 
 
 async def hear_with(session: AsyncSession, settings: Any, model_id: str) -> CallSetup:

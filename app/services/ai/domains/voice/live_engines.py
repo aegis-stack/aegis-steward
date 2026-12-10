@@ -210,9 +210,14 @@ def call_voice(model: str, provider: str, voice: str | None) -> str | None:
     return voice
 
 
-def paces(steers: list[str] | None) -> bool:
-    """Whether an engine whose row steers ``steers`` speaks at her speed."""
-    return "speed" in (steers or [])
+def paces(model: str, steers: list[str] | None) -> bool:
+    """Whether a realtime call on ``model`` speaks at her speed: an OpenAI
+    model whose engine row steers it (``steers``); GPT-Live takes none."""
+    return (
+        model.startswith("openai:")
+        and not is_gpt_live(model)
+        and "speed" in (steers or [])
+    )
 
 
 async def steers_of(session: AsyncSession, model_id: str) -> list[str]:
