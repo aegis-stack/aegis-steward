@@ -22,14 +22,14 @@ def session_settings(
     steering: list[str] | None = None,
 ) -> dict[str, Any]:
     """The session's settings for its provider (a chain's: its reply cap). Each
-    speaks the voice's own for its vendor (``voice``: settings sounding as the
-    active voice), else its own; at the voice's speed where the engine's row
+    speaks hers where its vendor is her engine (``voice``: settings sounding as
+    the active voice), else its own; at the voice's speed where the engine's row
     says it steers one (``steering``), and OpenAI's transcribing the caller
     only when asked (Gemini does by default)."""
     if chained:  # it hears and speaks in the voice's own models
         return {"max_tokens": max_output_tokens} if max_output_tokens else {}
     settings: dict[str, Any] = {}
-    speaks = call_voice(model, voice.TTS_VOICES)
+    speaks = call_voice(model, voice.TTS_PROVIDER, voice.TTS_VOICE)
     if model.startswith("openai:"):
         if speaks:
             settings["openai_voice"] = speaks

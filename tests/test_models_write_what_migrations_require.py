@@ -53,7 +53,9 @@ def _required_by_migrations() -> set[tuple[str, str]]:
     required: set[tuple[str, str]] = set()
     for path in sorted(VERSIONS.glob("*.py")):
         tree = ast.parse(path.read_text())
-        batch_table: dict[str, str] = {}  # ``with ... as batch_op`` -> table
+        # Each ``with ... batch_alter_table(t) as batch_op`` block's calls on
+        # ``batch_op`` are on ``t``: a file may reuse the name for two tables.
+        batch_table: dict[int, str] = {}  # a call on the alias -> its table
         for node in ast.walk(tree):
             if isinstance(node, ast.With):
                 for item in node.items:
@@ -64,13 +66,19 @@ def _required_by_migrations() -> set[tuple[str, str]]:
                         and isinstance(item.optional_vars, ast.Name)
                         and (table := _text(call.args[0]))
                     ):
-                        batch_table[item.optional_vars.id] = table
+                        alias = item.optional_vars.id
+                        for inner in (n for b in node.body for n in ast.walk(b)):
+                            owner = getattr(inner, "func", None)
+                            if (
+                                getattr(getattr(owner, "value", None), "id", "")
+                                == alias
+                            ):
+                                batch_table[id(inner)] = table
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             verb = getattr(node.func, "attr", "")
-            owner = getattr(node.func, "value", None)
-            on = batch_table.get(owner.id) if isinstance(owner, ast.Name) else None
+            on = batch_table.get(id(node))
             args = node.args if on is None else [ast.Constant(on), *node.args]
             if verb == "create_table" and (table := _text(args[0])):
                 for column in filter(_is_column, args[1:]):

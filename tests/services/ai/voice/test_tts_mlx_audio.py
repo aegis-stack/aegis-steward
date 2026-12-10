@@ -23,6 +23,7 @@ from app.services.ai.domains.voice.tts import (
 )
 from scripts.mlx_audio_host import INLINE
 from tests._speech_server import openai_answering
+from tests._voice_catalog import CLONED
 
 URL = "http://127.0.0.1:8881/v1"
 MODEL = DEFAULT_TTS_MODELS[TTSProvider.MLX_AUDIO]
@@ -127,7 +128,6 @@ def test_voice_design_speaks_one_voice_its_delivery_describes() -> None:
 
 
 BASE = server.QWEN_BASE
-CLONED = server.clone_of("local_server:bf_lily") or ""
 
 
 def test_a_cloned_voice_is_its_source_spoken_on_the_base_model() -> None:

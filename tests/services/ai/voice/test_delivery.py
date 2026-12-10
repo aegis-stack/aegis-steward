@@ -91,7 +91,9 @@ def test_a_profile_rides_its_choices_or_its_own_words() -> None:
     """Choices picked ride as choices, put together where the model that
     speaks is known; with none, its text as written by hand rides."""
     picked = VoiceProfile(name="Picked", **styled("calm").model_dump())
-    written = VoiceProfile(name="Written", extra="Speak like a lighthouse.")
+    written = VoiceProfile(
+        name="Written", voice="alloy", extra="Speak like a lighthouse."
+    )
 
     assert voiced(of(picked), picked.extra) == {
         "TTS_DELIVERY": styled("calm").model_dump(),
