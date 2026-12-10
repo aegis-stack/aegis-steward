@@ -52,6 +52,18 @@ MARIN = _voice("Marin", "openai", "gpt-4o-mini-tts-2025-03-20", "marin")
 HEART = _voice("Heart", "local_server", "kokoro", "local_server:af_heart")
 
 
+@pytest.mark.parametrize(
+    ("model", "paced"),
+    [("openai:gpt-realtime-2.1", True), ("openai:gpt-live-1", False)],
+)
+def test_speed_is_said_only_where_the_call_sends_it(model: str, paced: bool) -> None:
+    """Both rows steer speed; GPT-Live's session takes none, so its line
+    says none (``live_engines.paces``, as the session reads it)."""
+    takes = call_setup.speaking(MARIN, model, ["speed"])["takes"]
+
+    assert ("1.2×" in takes) is paced
+
+
 def test_it_names_what_hears_and_where() -> None:
     assert call_setup.hears(_setup()) == call_setup.Part(
         "gpt-transcribe", local=False, model="gpt-transcribe"

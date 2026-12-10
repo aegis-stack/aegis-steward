@@ -215,6 +215,11 @@ async def _setup(session: AsyncSession) -> CallSetup:
     return setup
 
 
+async def _unset(*keys: str) -> dict[str, str | None]:
+    """``overview.read_keys`` with no key set anywhere."""
+    return dict.fromkeys(keys)
+
+
 class TestTheChip:
     def test_the_composer_loads_it(self, client: TestClient) -> None:
         page = client.get("/overseer/services/ai/chat").text
@@ -700,10 +705,7 @@ class TestSpeaksAs:
         voices: dict[str, VoiceProfile],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        async def unset(*keys: str) -> dict[str, str | None]:
-            return dict.fromkeys(keys)
-
-        monkeypatch.setattr(overview, "read_keys", unset)
+        monkeypatch.setattr(overview, "read_keys", _unset)
         listed = one(hx.get(f"{VOICES}/speakers").text, "[data-voice-list]")
         nova = one(listed, f'[data-voice-profile="{voices["nova"].id}"]')
 
@@ -722,11 +724,7 @@ class TestSpeaksAs:
     ) -> None:
         """Wherever the pick comes from (Manage's Use, the Overseer, the
         API): a call on it would be silent."""
-
-        async def unset(*keys: str) -> dict[str, str | None]:
-            return dict.fromkeys(keys)
-
-        monkeypatch.setattr(overview, "read_keys", unset)
+        monkeypatch.setattr(overview, "read_keys", _unset)
         response = hx.post(f"{VOICES}/{voices['nova'].id}/active")
 
         assert triggers(response)["toast"]["text"] == "OPENAI_API_KEY missing"

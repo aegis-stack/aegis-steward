@@ -77,7 +77,7 @@ def speaking(
     provider = by.value if (by := live_engines.voiced_by(model)) else None
     said = live_engines.call_voice(model, voice.tts_provider, voice.voice)
     takes = ["her style"] if voice.styled else []
-    if live_engines.paces(steers):
+    if live_engines.paces(model, steers):
         takes.append(f"{voice.tts_speed:g}×")
     if said or provider is None:
         return {
