@@ -10,7 +10,11 @@ from typing import Any
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services.ai.domains.voice.tts import get_tts_config
+from app.services.ai.domains.voice.tts.server import clone_of
 from app.services.ai.fixtures.llm_fixtures import load_all_llm_fixtures
+
+# bf_lily, cloned: a voice only Qwen3-TTS Base speaks.
+CLONED = clone_of("local_server:bf_lily") or ""
 
 
 def told(settings: Any) -> str:
@@ -48,13 +52,19 @@ async def no_voices(session: AsyncSession) -> None:
 
 
 async def only_profile(session: AsyncSession) -> Any:
-    """One active voice profile, every other removed: alloy on OpenAI, the
-    call setup speaking on tts-1."""
+    """One active voice profile, every other removed: alloy on OpenAI,
+    spoken on tts-1."""
     from app.services.ai.models.voice import CallSetup, VoiceProfile
 
     await no_voices(session)
-    session.add(CallSetup(tts_provider="openai", tts_model="tts-1"))
-    profile = VoiceProfile(name="Hers", is_active=True, voices={"openai": "alloy"})
+    session.add(CallSetup())
+    profile = VoiceProfile(
+        name="Hers",
+        is_active=True,
+        tts_provider="openai",
+        tts_model="tts-1",
+        voice="alloy",
+    )
     session.add(profile)
     await session.commit()
     return profile

@@ -173,8 +173,7 @@
    call, not the opener's: a body marks itself and the dialog grows around
    it (``has-[]``). A chat card opened larger sits on the page's own black,
    as it does in the thread; a tool run (its script and output, read line
-   by line, ``data-run``) gets room, two panels of picks side by side
-   (``data-wider``) more, a form or table with much to show (``data-wide``)
+   by line, ``data-run``) gets room, a form or table with much to show (``data-wide``)
    the page, a short form (``data-narrow``) a column, and a picture or a
    video (``data-snug``) is as wide as itself. Mounted
    once by the app shell, outside ``#app-content``. #}
@@ -187,7 +186,6 @@
                has-[[data-card]]:bg-aegis-bg
                has-[[data-fit-whole]]:max-w-[min(90rem,calc(100vw-2rem))]
                has-[[data-run]]:max-w-4xl
-               has-[[data-wider]]:max-w-6xl
                has-[[data-wide]]:max-w-[92rem] has-[[data-narrow]]:max-w-md
                has-[[data-snug]]:w-fit has-[[data-snug]]:max-w-[calc(100vw-2rem)]
                max-h-[90dvh] overflow-hidden
@@ -525,6 +523,11 @@
 {{ caller() }}
 {%- endif %}
 {% endmacro %}
+
+{# The way back from a step deep in the modal to ``url``, the screen it
+   came from. While it shows, a click off or Escape holds the modal
+   (app.js ``held``): only Back or the X leave, so nothing open is lost. #}
+{% macro dialog_back(url) %}{{ action("Back", hx_dialog(url, "data-dialog-back")) }}{% endmacro %}
 
 {# A confirmation as dialog body: what will happen, one destructive
    action (``method`` is the htmx verb for ``url``: delete, post, patch;
