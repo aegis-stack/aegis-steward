@@ -148,14 +148,12 @@ async def _editor(db: AsyncSession, query: Mapping[str, str]) -> dict[str, Any]:
     (``design_view``): the choices the form carries where it carries any,
     the Voice step narrowed by the filters it sends."""
     design = _designs()
-    step = next(
-        (s for s in (query.get("go"), query.get("step")) if s in design.STEPS), "voice"
-    )
     picked = design.parse_design(query)[0] if "voice" in query else None
     view = await design.design_view(db, int(query["profile"]), picked, query)
-    # A step this voice skips (one model alone says it) is the next one.
-    order = list(design.STEPS)
-    step = next(s for s in order[order.index(step) :] if s in view.steps)
+    asked = next(
+        (s for s in (query.get("go"), query.get("step")) if s in view.lands), "voice"
+    )
+    step = view.lands[asked]
     return {
         "editing": True,
         "view": view,

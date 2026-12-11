@@ -10,7 +10,6 @@ import pytest
 
 from app.services.ai.domains.voice import get_voice, speaking_model
 from app.services.ai.domains.voice.models import (
-    DEFAULT_TTS_MODELS,
     AudioFormat,
     SpeechRequest,
     TTSProvider,
@@ -23,11 +22,9 @@ from app.services.ai.domains.voice.tts import (
 )
 from scripts.mlx_audio_host import INLINE
 from tests._speech_server import openai_answering
-from tests._voice_catalog import CLONED
+from tests._voice_settings import CLONED
 
-URL = "http://127.0.0.1:8881/v1"
-MODEL = DEFAULT_TTS_MODELS[TTSProvider.MLX_AUDIO]
-# A second of its audio: 16-bit mono at 24 kHz.
+URL = "http://127.0.0.1:8881/v1"  # A second of its audio: 16-bit mono at 24 kHz.
 PCM = b"\1\0" * 24_000
 
 
@@ -50,7 +47,7 @@ async def test_a_line_is_said_in_its_voice_with_the_profiles_delivery(
     [request] = asked
     assert str(request.url) == f"{URL}/audio/speech"
     assert json.loads(request.content) == {
-        "model": MODEL,
+        "model": server.QWEN_FAST,
         "input": "Hello",
         "voice": "serena",
         "response_format": "wav",
@@ -92,12 +89,8 @@ def test_its_voices_are_qwens_speakers_on_its_model() -> None:
         "Aiden",
         "Sunny American male voice.",
     )
-    assert speaking_model(aiden.id, None) == MODEL
+    assert speaking_model(aiden.id, None) == server.QWEN_FAST
     assert get_voice("local_server:af_heart") is not None  # Kokoro's stay
-
-
-CUSTOM_17 = server.QWEN_CUSTOM
-DESIGN_17 = server.QWEN_DESIGN
 
 
 def test_its_speakers_are_spoken_on_either_custom_voice_model() -> None:
@@ -106,12 +99,15 @@ def test_its_speakers_are_spoken_on_either_custom_voice_model() -> None:
     from app.services.ai.domains.voice.catalog import get_tts_model
 
     serena = get_voice("mlx_audio:serena")
-    small, large = get_tts_model(MODEL), get_tts_model(CUSTOM_17)
+    small, large = get_tts_model(server.QWEN_FAST), get_tts_model(server.QWEN_CUSTOM)
 
-    assert serena is not None and set(serena.model_ids) == {MODEL, CUSTOM_17}
+    assert serena is not None and set(serena.model_ids) == {
+        server.QWEN_FAST,
+        server.QWEN_CUSTOM,
+    }
     assert small is not None and not small.steers
     assert large is not None and "emotion" in large.steers
-    assert speaking_model(serena.id, CUSTOM_17) == CUSTOM_17
+    assert speaking_model(serena.id, server.QWEN_CUSTOM) == server.QWEN_CUSTOM
 
 
 def test_voice_design_speaks_one_voice_its_delivery_describes() -> None:
@@ -120,14 +116,11 @@ def test_voice_design_speaks_one_voice_its_delivery_describes() -> None:
     from app.services.ai.domains.voice.catalog import get_tts_model
 
     designed = get_voice("mlx_audio:designed")
-    model = get_tts_model(DESIGN_17)
+    model = get_tts_model(server.QWEN_DESIGN)
 
-    assert designed is not None and designed.model_ids == [DESIGN_17]
+    assert designed is not None and designed.model_ids == [server.QWEN_DESIGN]
     assert model is not None and "accent" in model.steers
-    assert speaking_model("mlx_audio:serena", DESIGN_17) == MODEL
-
-
-BASE = server.QWEN_BASE
+    assert speaking_model("mlx_audio:serena", server.QWEN_DESIGN) == server.QWEN_FAST
 
 
 def test_a_cloned_voice_is_its_source_spoken_on_the_base_model() -> None:
@@ -141,8 +134,8 @@ def test_a_cloned_voice_is_its_source_spoken_on_the_base_model() -> None:
         "female",
         source.accent,
     )
-    assert lily.model_ids == [BASE]
-    assert speaking_model("mlx_audio:serena", BASE) == MODEL
+    assert lily.model_ids == [server.QWEN_BASE]
+    assert speaking_model("mlx_audio:serena", server.QWEN_BASE) == server.QWEN_FAST
 
 
 async def test_a_cloned_line_carries_its_source_saying_the_passage(

@@ -1,7 +1,7 @@
 """What fits the chosen voice in the profile editor (``design``): the
 models that say it, each with its facts as one line, why a model that
 takes none of her delivery leaves it off (and which would take it), and
-the steps the editor walks (no Model step where one model alone says it).
+the steps the editor walks (``fit_steps``).
 """
 
 from typing import Any
@@ -13,14 +13,14 @@ from app.core.formatting import format_bytes
 from app.services.ai.domains.voice import call_setup
 from app.services.ai.domains.voice.catalog import (
     get_tts_models,
-    get_tts_provider,
+    get_tts_providers,
     speed_span,
 )
 from app.services.ai.domains.voice.delivery import IGNORES, TAKES
 from app.services.ai.domains.voice.models import TTSProvider, VoiceInfo, server_url
-from app.services.ai.domains.voice.overview import Frozen
+from app.services.ai.domains.voice.overview import Frozen, detail
+from app.services.ai.domains.voice.tts.server import SPOKEN
 
-# The Model step only where there is a choice (``steps_for``).
 STEPS = {"voice": "Voice", "model": "Model", "delivery": "Delivery", "review": "Review"}
 
 
@@ -42,31 +42,26 @@ async def models(spoken: VoiceInfo | None) -> list[ModelChoice]:
     if spoken is None:
         return []
     fitting = [m for m in get_tts_models() if m.id in spoken.model_ids]
-    provider = get_tts_provider(spoken.provider_id)
-    local = bool(provider and provider.is_local)
-    costs = await call_setup.minutes({m.id: local for m in fitting})
+    here = call_setup.runs_here(get_tts_providers(), spoken.provider_id)
+    costs = await call_setup.minutes({m.id: here for m in fitting})
     held = await _held(spoken.provider_id)
 
-    def disk(model_id: str) -> list[str]:
+    def disk(model_id: str) -> str | None:
         if held is None:
-            return []
+            return None
         size = held.get(model_id)
-        return [
-            f"{format_bytes(size)}, downloaded" if size else "downloads on first use"
-        ]
+        return f"{format_bytes(size)}, downloaded" if size else "downloads on first use"
 
     return [
         ModelChoice(
             id=m.id,
             name=m.name,
             instructions=bool(m.steers),
-            facts=" · ".join(
-                [
-                    TAKES if m.steers else IGNORES,
-                    speed_span(m.id),
-                    costs[m.id],
-                    *disk(m.id),
-                ]
+            facts=detail(
+                TAKES if m.steers else IGNORES,
+                speed_span(m.id),
+                costs[m.id],
+                disk(m.id),
             ),
         )
         for m in fitting
@@ -75,30 +70,42 @@ async def models(spoken: VoiceInfo | None) -> list[ModelChoice]:
 
 # Kept a minute: what a server holds on disk changes as a model downloads,
 # and a server that cannot say is not asked again on every redraw.
-HELD_KEY, HELD_SECONDS, _NOT_HELD = "voice:held:", 60, ()
+HELD_KEY, HELD_SECONDS = "voice:held:", 60
 
 
 async def _held(provider: str) -> dict[str, int] | None:
     """What ``provider``'s server holds on disk (``speech_server.cached``),
-    for the one server that says (mlx-audio, through our wrapper); None
-    where it cannot."""
+    where it says (``Server.cached_at``); None where it cannot."""
     url = server_url(provider, app_settings)
-    if provider != TTSProvider.MLX_AUDIO or not url:
+    on = SPOKEN.get(TTSProvider(provider))
+    if not (on and on.cached_at and url):
         return None
+    return await get_cache().read_through(
+        f"{HELD_KEY}{url}",
+        lambda: speech_server.cached(url, on.cached_at),
+        HELD_SECONDS,
+        keep_none=True,
+    )
 
-    async def ask() -> Any:
-        return await speech_server.cached(url) or _NOT_HELD
 
-    kept = await get_cache().read_through(f"{HELD_KEY}{url}", ask, HELD_SECONDS)
-    return None if kept == _NOT_HELD else kept
-
-
-def steps_for(models: list[ModelChoice]) -> dict[str, str]:
-    """The editor's steps: a voice one model alone says is spoken on it
-    unasked, so its Model step is left out."""
-    if len(models) > 1:
-        return STEPS
-    return {key: label for key, label in STEPS.items() if key != "model"}
+def fit_steps(models: list[ModelChoice]) -> dict[str, Any]:
+    """The editor's steps for a voice ``models`` say (``DesignView``): the
+    Model step only where there is a choice, one asked for where there is
+    none landing on Delivery; each step's neighbours; and the one model it
+    is spoken on where there is no choice ("" where there is, or none)."""
+    steps = {k: v for k, v in STEPS.items() if k != "model" or len(models) > 1}
+    keys = list(steps)
+    return {
+        "steps": steps,
+        "lands": {k: k if k in steps else "delivery" for k in STEPS},
+        "around": {
+            k: (keys[i - 1] if i else None, keys[i + 1] if i + 1 < len(keys) else None)
+            for i, k in enumerate(keys)
+        },
+        "spoken_on": detail(f"Spoken on {models[0].name}", models[0].facts)
+        if len(models) == 1
+        else "",
+    }
 
 
 def ignores(model: str, models: list[ModelChoice]) -> str:

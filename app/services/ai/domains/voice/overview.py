@@ -31,6 +31,7 @@ from .catalog import (
     speaking_model,
 )
 from .models import server_url, unserved
+from .tts.cloning import kept
 
 if TYPE_CHECKING:
     # Only a stack with a database has it; a voice-only one does not.
@@ -402,8 +403,10 @@ async def use_voice(db: AsyncSession, choice: dict[str, str], service: Any) -> s
     now."""
     profiles = optional(PROFILES)
     if voice := get_voice(choice.get("tts_voice", "")):
+        # A clone's clip kept first, as Save does (``design.save_design``).
+        voice_id = await kept(voice.id)
         profile = await profiles.seeded_active(db, settings)
-        profile = await profiles.give_voice(db, profile, voice.id)
+        profile = await profiles.give_voice(db, profile, voice_id)
         profiles.apply(profile, settings, service)
         return voice.id
     if model := choice.get("tts_model"):

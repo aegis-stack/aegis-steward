@@ -1,9 +1,10 @@
 """A voice profile's editor in the voice tab, as the htmx Overseer's (one
-profile opened from the list, ``profiles``), in three steps over the API
-(``/api/v1/voice/design``), drawn from the designer's view as it comes:
-every pick and filter asks the server again. Voice: who it is (narrowed
-by gender, tone and accent; a provider without its key one line), on
-one of the models that say it, each with its facts. Delivery: a style,
+profile opened from the list, ``profiles``), a step at a time over the
+API (``/api/v1/voice/design``), drawn from the designer's view as it
+comes: every pick and filter asks the server again. Voice: who it is
+(narrowed by gender, tone and accent; a provider without its key one
+line). Model: one of those that say it, each with its facts
+(``fitting.fit_steps``). Delivery: a style,
 the speed, and the dials and anything extra under Fine-tune, off on a
 model that ignores them. Review: what gets sent, heard unsaved, saved.
 Every step plays the design as chosen so far."""
@@ -19,6 +20,7 @@ from app.components.frontend.controls import (
     H3Text,
     NativeDropdown,
     SecondaryText,
+    WarningText,
 )
 from app.components.frontend.controls.buttons import PulseButton
 from app.components.frontend.controls.provider_icon import ProviderIcon
@@ -74,11 +76,7 @@ class VoiceEditor(ft.Column):
             "delivery": self._how,
             "review": self._review,
         }
-        # A step this voice skips (one model alone says it) is the next one.
-        order = list(body)
-        self._step = next(
-            s for s in order[order.index(self._step) :] if s in view["steps"]
-        )
+        self._step = view["lands"][self._step]
         self.controls = [self._head(), body[self._step](), self._nav()]
         if self.page:
             self.update()
@@ -228,21 +226,18 @@ class VoiceEditor(ft.Column):
                     "search or narrow to see the rest.",
                     visible=more > 0,
                 ),
-                self._spoken_on(view),
+                SecondaryText(
+                    view["spoken_on"], visible=bool(view["spoken_on"]), data="spoken_on"
+                ),
                 self._hear(),
             ],
             spacing=Theme.Spacing.SM,
         )
 
-    def _spoken_on(self, view: dict[str, Any]) -> ft.Control:
-        """The one model that says the voice, where one alone does (its
-        step skipped)."""
-        if "model" in view["steps"]:
-            return ft.Row(visible=False)
-        [only] = view["models"]
-        return SecondaryText(
-            f"Spoken on {only['name']} · {only['facts']}", data="spoken_on"
-        )
+    def _ignores(self) -> ft.Control:
+        """Why the model takes none of her delivery (``fitting.ignores``)."""
+        said = self._view["ignores"]
+        return WarningText(said, visible=bool(said), data="ignores")
 
     def _model(self) -> ft.Control:
         """The models that say the voice, each with its facts."""
@@ -257,7 +252,9 @@ class VoiceEditor(ft.Column):
                             ft.Row(
                                 [
                                     ft.Radio(value=m["id"], label=m["name"], width=260),
-                                    SecondaryText(m["facts"], expand=True),
+                                    SecondaryText(
+                                        m["facts"], expand=True, data="facts"
+                                    ),
                                 ]
                             )
                             for m in view["models"]
@@ -318,8 +315,7 @@ class VoiceEditor(ft.Column):
             )
             for name, choices in view["dials"].items()
         ]
-        # How she words things holds on any model: it is told to the one
-        # that writes her words.
+        # On any model (``delivery.wording``).
         writes = self._choose(
             "Writes",
             view["writes"],
@@ -340,12 +336,7 @@ class VoiceEditor(ft.Column):
                     ],
                     data="chosen",
                 ),
-                SecondaryText(
-                    view["ignores"],
-                    color=Theme.Colors.WARNING,
-                    visible=off,
-                    data="ignores",
-                ),
+                self._ignores(),
                 ft.RadioGroup(
                     value=delivery["style"] or "",
                     disabled=off,
@@ -401,11 +392,7 @@ class VoiceEditor(ft.Column):
             [
                 BodyText(f"Voice: {chosen['name'] if chosen else view['voice']}"),
                 BodyText(f"Model: {view['model']}"),
-                SecondaryText(
-                    view["ignores"],
-                    color=Theme.Colors.WARNING,
-                    visible=bool(view["ignores"]),
-                ),
+                self._ignores(),
                 BodyText(f"Style: {style['label']}"),
                 BodyText(f"Speed: {view['speed']}", visible=bool(view["speed_range"])),
                 SecondaryText("What gets sent"),
@@ -432,19 +419,18 @@ class VoiceEditor(ft.Column):
 
     def _nav(self) -> ft.Control:
         labels = self._view["steps"]
-        steps = list(labels)
-        at, last = steps.index(self._step), len(steps) - 1
+        back, ahead = self._view["around"][self._step]
         return ft.Row(
             [
                 ft.TextButton(
-                    f"Back: {labels[steps[at - 1]]}",
-                    visible=at > 0,
-                    on_click=lambda _: self._go(steps[at - 1]),
+                    f"Back: {labels[back]}" if back else "",
+                    visible=bool(back),
+                    on_click=lambda _: self._go(back),
                 ),
                 ft.TextButton(
-                    f"Next: {labels[steps[at + 1]]}" if at < last else "",
-                    visible=at < last,
-                    on_click=lambda _: self._go(steps[min(at + 1, last)]),
+                    f"Next: {labels[ahead]}" if ahead else "",
+                    visible=bool(ahead),
+                    on_click=lambda _: self._go(ahead),
                 ),
             ],
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,

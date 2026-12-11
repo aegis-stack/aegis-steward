@@ -12,6 +12,7 @@ import base64
 from typing import Any
 
 from app.core.storage import get_storage
+from scripts.mlx_audio_host import INLINE
 
 from ..models import AudioFormat, SpeechRequest, server_url
 from .server import cloned_from, served_as, server_of
@@ -26,6 +27,8 @@ PASSAGE = (
 )
 # Each clip by its key, or by its source while unsaved: rendered or read
 # once a process.
+# ponytail: never evicted (~0.5 MB a source previewed); an LRU if a long
+# designer session makes that show.
 CLIPS: dict[str, bytes] = {}
 
 
@@ -68,7 +71,7 @@ async def reference(name: str) -> dict[str, Any]:
     clip says, and its language (the passage's)."""
     data = base64.b64encode(await clip(name)).decode()
     return {
-        "ref_audio": f"data:audio/wav;base64,{data}",
+        "ref_audio": f"{INLINE}{data}",
         "ref_text": PASSAGE,
         "lang_code": "english",
     }
