@@ -77,11 +77,8 @@ TUNING_NOTE = (
 # How a model takes her delivery, where it is not a style's
 # (``call_setup.speaker``).
 FOLLOWS, IGNORED = "Follows", "Ignored by this model"
-IGNORED_NOTE = (
-    "ignores delivery instructions: a style and the voice dials change "
-    "nothing (Writes still holds). Pick a model that follows them on the "
-    "Voice step."
-)
+# Whether a model takes her delivery, as its facts say (``design``).
+TAKES, IGNORES = "follows delivery", "ignores delivery"
 
 
 class Style(BaseModel):

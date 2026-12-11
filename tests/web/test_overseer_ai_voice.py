@@ -25,9 +25,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession  # noqa: E402
 from app.components.web_frontend import overseer_ai_voice  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.services.ai.domains.voice import overview, profiles  # noqa: E402
-from app.services.ai.domains.voice.delivery import IGNORED_NOTE  # noqa: E402
+from app.services.ai.domains.voice.catalog import get_tts_model  # noqa: E402
+from app.services.ai.domains.voice.tts import server  # noqa: E402
 from app.services.ai.models.voice import VoiceProfile  # noqa: E402
-from tests._voice_catalog import keep_voice_settings, only_profile  # noqa: E402
+from tests._voice_catalog import CLONED, keep_voice_settings, only_profile  # noqa: E402
 from tests.web.dom import none, one, row_text, select, text, triggers  # noqa: E402
 from tests.web.overseer import AI, on_session, sign_in, status_with  # noqa: E402
 
@@ -388,7 +389,13 @@ async def test_a_style_just_picked_sets_the_dials_and_each_style_plays(
     client: TestClient, hers: VoiceProfile
 ) -> None:
     html = _editor(
-        client, hers, step="delivery", voice="alloy", style="calm", was_style=""
+        client,
+        hers,
+        step="delivery",
+        voice="alloy",
+        model="gpt-4o-mini-tts",  # one that follows delivery
+        style="calm",
+        was_style="",
     )
 
     assert one(html, "input[name=pace][value=slow]").get("checked") is not None
@@ -580,30 +587,72 @@ async def test_a_provider_without_its_key_says_so_instead_of_playing(
     assert "GOOGLE_API_KEY missing" in text(kore)
 
 
-async def test_the_voice_step_offers_the_models_that_speak_it(
+async def test_the_model_step_offers_the_models_that_speak_it(
     client: TestClient, hers: VoiceProfile, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "set")
-    html = _editor(client, hers)
+    html = _editor(client, hers, go="model")
 
     models = [m.get("value") for m in select(html, "input[name=model]")]
     assert "tts-1" in models and "gpt-4o-mini-tts" in models
     assert one(html, "input[name=model][checked]").get("value") == "tts-1"
 
 
-async def test_delivery_says_the_model_and_when_it_ignores_the_choices(
+async def test_delivery_on_a_model_that_ignores_it_is_off_and_names_one_that_follows(
     client: TestClient, hers: VoiceProfile, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """tts-1 follows no delivery instructions: the styles would do nothing,
-    and the step says so before anything is picked."""
+    """tts-1 follows no delivery instructions: the styles are shown off,
+    kept as they were, no free text, and the step names a model that would
+    take them."""
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "set")
     html = _editor(
-        client, hers, go="delivery", step="voice", voice="alloy", model="tts-1"
+        client,
+        hers,
+        go="delivery",
+        step="voice",
+        voice="alloy",
+        model="tts-1",
+        style="calm",
     )
+    mini = get_tts_model("gpt-4o-mini-tts")
 
     assert "tts-1" in text(one(html, "[data-voice-chosen]"))
-    assert text(one(html, "[data-voice-ignores]")).endswith(IGNORED_NOTE)
+    assert mini is not None and mini.name in text(one(html, "[data-voice-ignores]"))
+    assert one(html, "fieldset[data-voice-delivery]").get("disabled") is not None
+    none(html, "textarea[name=extra]")
+    # How she words things holds on any model: never switched off.
+    assert select(html, "[data-voice-writes] input[name=writes]")
+    none(html, "fieldset[data-voice-delivery] input[name=writes]")
+    one(html, "input[type=hidden][name=style][value=calm]")  # carried
     one(html, "input[type=hidden][name=model][value=tts-1]")  # carried
+
+
+async def test_each_step_plays_the_design_as_chosen_so_far(
+    client: TestClient, hers: VoiceProfile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "set")
+    for step in ("voice", "delivery"):
+        html = _editor(client, hers, go=step, step="voice", voice="alloy")
+
+        one(html, "[data-voice-chosen] [data-speak][data-speak-form]")
+
+
+async def test_a_voice_only_one_model_says_is_spoken_on_it_without_a_choice(
+    client: TestClient, hers: VoiceProfile, async_db_session: AsyncSession
+) -> None:
+    hers.tts_provider, hers.voice = "mlx_audio", CLONED
+    hers.tts_model = server.QWEN_BASE
+    async_db_session.add(hers)
+    await async_db_session.commit()
+
+    html = _editor(client, hers)
+    skipped = _editor(client, hers, go="model", step="voice")
+
+    none(html, "[data-voice-model]")
+    none(html, "nav [name=go][value=model]")  # its step left out
+    one(html, f"input[type=hidden][name=model][value='{server.QWEN_BASE}']")
+    assert "ignores delivery" in text(one(html, "[data-voice-spoken-on]"))
+    assert one(skipped, "input[name=step]").get("value") == "delivery"
 
 
 # Each step reads the call setup once (as each request does); the

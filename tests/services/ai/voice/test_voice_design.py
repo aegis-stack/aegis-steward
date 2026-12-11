@@ -6,10 +6,19 @@ from types import SimpleNamespace
 import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.core import speech_server
+from app.core.cache import CacheService
 from app.core.config import settings
-from app.services.ai.domains.voice import call_setup, delivery, design
-from app.services.ai.domains.voice.catalog import get_tts_model, get_tts_models
+from app.core.formatting import format_bytes
+from app.services.ai.domains.voice import call_setup, delivery, design, fitting
+from app.services.ai.domains.voice.catalog import (
+    FIXED,
+    get_tts_model,
+    get_tts_models,
+    says,
+)
 from app.services.ai.domains.voice.delivery import compose, of, styled
+from app.services.ai.domains.voice.models import DEFAULT_TTS_MODELS, TTSProvider
 from app.services.ai.domains.voice.tts import server
 from app.services.ai.models.voice import VoiceProfile
 from tests._voice_catalog import CLONED, keep_voice_settings, only_profile, told
@@ -203,12 +212,12 @@ async def test_a_voice_a_server_of_yours_says_its_kind_and_costs_nothing(
         if name != "Hers"
     } == {
         "Mix": ("blend", True, "Plain", "1×", "free", call_setup.READY),
-        "Ryan": ("Qwen speaker", True, "Follows", "fixed", "free", call_setup.READY),
+        "Ryan": ("Qwen speaker", True, "Follows", FIXED, "free", call_setup.READY),
         "Lily": (
             "clone",
             True,
             delivery.IGNORED,
-            "fixed",
+            FIXED,
             "free",
             call_setup.READY,
         ),
@@ -432,3 +441,119 @@ async def test_saving_a_clone_keeps_the_clip_it_was_heard_with(
     assert saved == CLONED
     assert await get_storage().get(key) == f"RIFF-{renders[0]}".encode()
     assert held == [False]
+
+
+QWEN_FAST = DEFAULT_TTS_MODELS[TTSProvider.MLX_AUDIO]
+asked: list[str] = []
+
+
+@pytest.fixture
+def ryan(
+    async_db_session: AsyncSession, hers: VoiceProfile, monkeypatch: pytest.MonkeyPatch
+) -> VoiceProfile:
+    """Hers as Ryan, a Qwen speaker, on the fast 0.6B (which ignores her
+    delivery); the server holds the 1.7B on disk, not the 0.6B."""
+    monkeypatch.setattr(settings, "MLX_AUDIO_BASE_URL", "http://mlx:8881/v1")
+    cache = CacheService()
+    monkeypatch.setattr(fitting, "get_cache", lambda: cache)
+    asked.clear()
+
+    async def on_disk(url: str) -> dict[str, int]:
+        asked.append(url)
+        return {server.QWEN_CUSTOM: 3 * 2**30}
+
+    monkeypatch.setattr(speech_server, "cached", on_disk)
+    hers.tts_provider, hers.tts_model = "mlx_audio", QWEN_FAST
+    hers.voice, hers.extra = "mlx_audio:ryan", "Slowly."
+    return hers
+
+
+async def test_the_model_step_offers_only_models_that_say_the_voice_with_their_facts(
+    async_db_session: AsyncSession, ryan: VoiceProfile
+) -> None:
+    async_db_session.add(ryan)
+    await async_db_session.commit()
+
+    view = await design.design_view(async_db_session, ryan.id, None)
+
+    again = await design.design_view(async_db_session, ryan.id, None)
+
+    facts = {m.id: m.facts.split(" · ") for m in view.models}
+    assert set(facts) == {QWEN_FAST, server.QWEN_CUSTOM}
+    assert facts[server.QWEN_CUSTOM] == [
+        delivery.TAKES,
+        FIXED,
+        call_setup.FREE,
+        f"{format_bytes(3 * 2**30)}, downloaded",
+    ]
+    assert facts[QWEN_FAST][0] == delivery.IGNORES
+    assert facts[QWEN_FAST][-1] == "downloads on first use"
+    assert "model" in view.steps and again.models == view.models
+    assert len(asked) == 1  # the server asked once, not on every redraw
+
+
+async def test_a_model_that_ignores_delivery_names_the_ones_that_follow_it(
+    async_db_session: AsyncSession, ryan: VoiceProfile
+) -> None:
+    async_db_session.add(ryan)
+    await async_db_session.commit()
+
+    view = await design.design_view(async_db_session, ryan.id, None)
+    on_custom = await design.design_view(
+        async_db_session,
+        ryan.id,
+        design.Design(
+            voice=ryan.voice,
+            model=server.QWEN_CUSTOM,
+            delivery=delivery.Delivery(extra="Slowly."),
+            speed=1.0,
+        ),
+    )
+
+    fast, custom = (get_tts_model(m) for m in (QWEN_FAST, server.QWEN_CUSTOM))
+    assert fast is not None and custom is not None
+    assert view.ignores == (
+        f"{fast.name} ignores delivery: pick {custom.name} to use these"
+    )
+    assert on_custom.ignores == ""
+
+
+async def test_a_voice_only_one_model_says_is_spoken_on_it_unasked(
+    async_db_session: AsyncSession, hers: VoiceProfile
+) -> None:
+    hers.tts_provider, hers.tts_model, hers.voice = (
+        "mlx_audio",
+        server.QWEN_BASE,
+        CLONED,
+    )
+    async_db_session.add(hers)
+    await async_db_session.commit()
+
+    view = await design.design_view(async_db_session, hers.id, None)
+
+    assert [m.id for m in view.models] == [server.QWEN_BASE]
+    assert "model" not in view.steps  # spoken on it unasked
+    assert view.ignores.endswith("and no model that says this voice follows it")
+    assert view.writes  # how she words things holds on any model
+
+
+async def test_a_design_is_never_saved_on_a_model_that_cannot_say_it(
+    async_db_session: AsyncSession, hers: VoiceProfile
+) -> None:
+    """A saved profile always works: a model that cannot say the voice
+    gives way to one that does."""
+    picked = design.Design(
+        voice="mlx_audio:ryan",
+        model=server.QWEN_BASE,
+        delivery=delivery.Delivery(),
+        speed=1.0,
+    )
+
+    saved = await design.save_design(
+        async_db_session,
+        hers.id,
+        picked,
+        SimpleNamespace(_stt_service=None, _tts_service=None),
+    )
+
+    assert saved.tts_model and says("mlx_audio:ryan", saved.tts_model)

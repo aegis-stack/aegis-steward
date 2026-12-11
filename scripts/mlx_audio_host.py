@@ -7,11 +7,16 @@ as a file, named by their content, so a clip sent with every line is
 written once, and hands mlx-audio its path. Everything else passes as it
 came.
 
+It also says which models it holds on disk, and their size
+(``/v1/models/cached``): mlx-audio's own ``/v1/models`` lists only those
+loaded, and the app cannot see this machine's Hugging Face cache.
+
 Run by ``inference mlx-audio`` (``make mlx-audio``) with mlx-audio's own
 Python: it imports nothing of the app's.
 """
 
 import base64
+from collections.abc import Callable
 import hashlib
 import json
 from pathlib import Path
@@ -21,6 +26,7 @@ from typing import Any
 INLINE = "data:audio/wav;base64,"
 CLIPS = Path.home() / ".cache" / "mlx-audio-clips"
 SPEECH = "/v1/audio/speech"
+CACHED = "/v1/models/cached"
 
 
 def localized(body: bytes, clips: Path = CLIPS) -> bytes:
@@ -72,10 +78,32 @@ class InlineClips:
         await self.app(scope, replay, send)
 
 
+def cached(scan: Callable[[], Any] | None = None) -> dict[str, Any]:
+    """The models in the Hugging Face cache (``scan``: its scan), each with
+    its size on disk."""
+    if scan is None:
+        from huggingface_hub import scan_cache_dir as scan
+    return {
+        "object": "list",
+        "data": [
+            {"id": repo.repo_id, "size": repo.size_on_disk}
+            for repo in scan().repos
+            if repo.repo_type == "model"
+        ],
+    }
+
+
 def main() -> None:
     from mlx_audio import server
 
     server.app.add_middleware(InlineClips)
+    from fastapi.routing import APIRoute
+
+    # First, ahead of mlx-audio's own routes; ``cached`` called bare, so its
+    # ``scan`` is not read as a query parameter.
+    server.app.router.routes.insert(
+        0, APIRoute(CACHED, lambda: cached(), methods=["GET"])
+    )
     sys.argv[0] = "mlx_audio.server"
     server.main()
 

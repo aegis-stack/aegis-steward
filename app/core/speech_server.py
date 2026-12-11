@@ -261,6 +261,18 @@ def _reported(found: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def cached(url: str) -> dict[str, int] | None:
+    """The models the server at ``url`` holds on disk, by id, with their
+    size in bytes (``scripts/mlx_audio_host.py`` reports them); None where
+    it cannot say (no such route, or no answer)."""
+    try:
+        async with httpx.AsyncClient(timeout=WAIT_SECONDS) as client:
+            found = await _report(client, root(url), "v1/models/cached")
+        return {m["id"]: m["size"] for m in found["data"]}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return None  # no answer, no such route, a refusal, or not this shape
+
+
 async def answers(url: str) -> bool:
     """Whether a server is up at ``url``: any answer counts, an error page
     too; only one that cannot be reached, or does not answer in time, is

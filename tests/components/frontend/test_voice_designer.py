@@ -12,14 +12,13 @@ import pytest
 
 pytest.importorskip("app.services.ai.domains.voice", reason="no voice in this stack")
 
+from app.components.frontend.controls import NativeDropdown  # noqa: E402
 from app.components.frontend.dashboard.modals.voice_settings import (  # noqa: E402
     designer,
     profiles,
+    voice_search,
 )
-from app.services.ai.domains.voice.delivery import (  # noqa: E402
-    IGNORED_NOTE,
-    TUNING_NOTE,
-)
+from app.services.ai.domains.voice.delivery import TUNING_NOTE  # noqa: E402
 
 MARIN = {
     "id": "marin",
@@ -49,7 +48,12 @@ def _option(name: str, value: str, checked: bool = False, indent: bool = False) 
 
 VIEW: dict[str, Any] = {
     "profile": {"id": 3, "name": "Hers", "is_active": True},
-    "steps": {"voice": "Voice", "delivery": "Delivery", "review": "Review"},
+    "steps": {
+        "voice": "Voice",
+        "model": "Model",
+        "delivery": "Delivery",
+        "review": "Review",
+    },
     "chosen": MARIN,
     "find": {
         "q": "",
@@ -86,24 +90,41 @@ VIEW: dict[str, Any] = {
         },
     },
     "dials": {"pace": {"slow": "Slow", "natural": "Natural"}},
+    "writes": {"either": "Either", "british": "British"},
     "steers_accent": True,
     "voice": "marin",
     "model": "gpt-realtime-2.1-mini",
-    "models": [{"id": "gpt-realtime-2.1-mini", "note": "Reads", "instructions": True}],
-    "follows": True,
+    "models": [
+        {
+            "id": "gpt-realtime-2.1-mini",
+            "name": "GPT Realtime mini",
+            "note": "Reads",
+            "instructions": True,
+            "facts": "follows delivery · 0.25–1.5× · $0.02/min",
+        },
+        {
+            "id": "tts-1",
+            "name": "TTS-1",
+            "note": "Fast",
+            "instructions": False,
+            "facts": "ignores delivery · 0.25–4× · $0.01/min",
+        },
+    ],
+    "ignores": "",
     "delivery": {
         "style": "calm",
         "pace": "slow",
         "energy": "low",
         "emotion": "warm",
         "accent": "none",
+        "writes": "either",
         "extra": None,
     },
     "speed": 1.0,
     "speed_range": [0.25, 1.5],
+    "speed_span": "0.25–1.5×",
     "tuned": False,
     "tuning_note": TUNING_NOTE,
-    "ignored_note": IGNORED_NOTE,
     "instructions": "Voice Affect: Calm.",
     "form": {"voice": "marin", "style": "calm", "pace": "slow", "was_style": "calm"},
 }
@@ -135,14 +156,14 @@ def test_a_pick_or_a_filter_is_the_query_the_server_reads() -> None:
 
 
 def test_the_accent_dropdown_is_grouped_by_language() -> None:
-    choices = designer.accent_choices(VIEW["find"]["options"]["accent"])
+    choices = voice_search.accent_choices(VIEW["find"]["options"]["accent"])
 
     assert list(choices.values()) == ["Any", "English (all)", "    General American"]
-    assert designer.accent_picked("language:English") == {
+    assert voice_search.accent_picked("language:English") == {
         "language": ["English"],
         "accent_of": [],
     }
-    assert designer.accent_picked("") == {"language": [], "accent_of": []}
+    assert voice_search.accent_picked("") == {"language": [], "accent_of": []}
 
 
 async def test_save_posts_the_design_to_its_profile(
@@ -233,13 +254,45 @@ def test_the_delivery_step_says_who_was_picked() -> None:
     assert chosen.controls[1].value == "Marin"
 
 
-def test_a_model_that_ignores_instructions_is_said_on_delivery() -> None:
-    editor = _editor(VIEW | {"follows": False})
+def test_delivery_on_a_model_that_ignores_it_is_off_and_says_which_would_follow() -> (
+    None
+):
+    said = "TTS-1 ignores delivery: pick GPT Realtime mini to use these"
+    how = _editor(VIEW | {"ignores": said})._how()
 
-    ignores = next(c for c in editor._how().controls if c.data == "ignores")
+    ignores = next(c for c in how.controls if c.data == "ignores")
+    writes = next(d for d in _found(how, NativeDropdown) if d.label == "Writes")
 
-    assert ignores.visible is True
-    assert ignores.value.endswith(IGNORED_NOTE)
+    assert (ignores.visible, ignores.value) == (True, said)
+    assert all(g.disabled for g in _found(how, ft.RadioGroup))
+    assert not any(f.visible for f in _found(how, ft.TextField))
+    assert not writes.disabled  # how she words things holds on any model
+
+
+def test_every_step_plays_the_design_as_chosen_so_far() -> None:
+    editor = _editor()
+
+    for step in (editor._who(), editor._how()):
+        assert [c for c in _found(step, ft.IconButton) if c.data == "hear"]
+
+
+def test_a_voice_one_model_says_is_spoken_on_it_without_a_choice() -> None:
+    [one] = VIEW["models"][:1]
+    alone = VIEW | {"models": [one], "steps": {"voice": "Voice", "review": "Review"}}
+    editor = _editor(alone)
+    editor._step = "model"
+
+    spoken = editor._spoken_on(alone)
+    editor._show(alone)
+
+    assert spoken.value == f"Spoken on {one['name']} · {one['facts']}"
+    assert editor._step == "review"  # a skipped step is the next one
+
+
+def test_the_model_step_lists_each_model_with_its_facts() -> None:
+    said = [t.value for t in _found(_editor()._model(), ft.Text)]
+
+    assert [m["facts"] for m in VIEW["models"]] == [v for v in said if "·" in (v or "")]
 
 
 def test_speed_is_offered_only_where_the_model_takes_one() -> None:
@@ -291,7 +344,7 @@ def test_each_voice_plays_on_the_model_picked(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(designer, "play", lambda page, held, path: played.append(path))
     editor = _editor()
 
-    buttons = _found(editor._who(), ft.IconButton)
+    buttons = [b for b in _found(editor._who(), ft.IconButton) if b.data != "hear"]
     buttons[-1].on_click(None)  # Cedar's Listen
 
     assert played == ["/api/v1/voice/preview/cedar?model=gpt-realtime-2.1-mini"]
