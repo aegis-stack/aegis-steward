@@ -93,6 +93,7 @@ if KEEPS_PROFILES:
         SpeechRequest,
         TTSService,
         call_setup,
+        clips,
         design,
         profiles,
     )
@@ -153,6 +154,15 @@ if KEEPS_PROFILES:
             await profiles.profile_voice(profile_id, settings),
             missing=f"No voice profile {profile_id}",
         )
+
+    @router.get("/design/clips/{clip_id}/audio")
+    async def clip_audio(clip_id: int, db: Any = Depends(_session)) -> Response:
+        """A clip's own audio, the voice its clone is spoken from."""
+        try:
+            heard = await clips.heard(db, clip_id)
+        except (clips.ClipError, LookupError) as exc:
+            raise HTTPException(404, str(exc)) from None
+        return Response(content=heard, media_type="audio/wav")
 
     @router.get("/design/profiles", response_model=list[call_setup.Speaker])
     async def design_profiles(db: Any = Depends(_session)) -> Any:
