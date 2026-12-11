@@ -28,3 +28,21 @@ def test_a_request_without_one_passes_as_it_came(tmp_path: Path) -> None:
     body = b'{"input": "Hello", "voice": "serena"}'
 
     assert mlx_audio_host.localized(body, tmp_path) == body
+
+
+def test_the_models_on_disk_are_listed_with_their_size() -> None:
+    from types import SimpleNamespace
+
+    scanned = SimpleNamespace(
+        repos=[
+            SimpleNamespace(
+                repo_id="mlx-community/qwen", repo_type="model", size_on_disk=7
+            ),
+            SimpleNamespace(repo_id="some/data", repo_type="dataset", size_on_disk=9),
+        ]
+    )
+
+    assert mlx_audio_host.cached(lambda: scanned) == {
+        "object": "list",
+        "data": [{"id": "mlx-community/qwen", "size": 7}],
+    }

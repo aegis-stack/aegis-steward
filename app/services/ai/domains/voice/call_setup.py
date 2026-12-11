@@ -16,6 +16,7 @@ from app.core.model_picker import format_per_minute
 from app.services.ai.domains.spend import calls
 from app.services.ai.domains.spend.recording import speech_cost
 from app.services.ai.domains.voice.catalog import (
+    FIXED,
     fit,
     get_current_voice_config,
     get_stt_model,
@@ -254,7 +255,7 @@ def speaker(
         engine=engine.name if engine else provider,
         local=bool(engine and engine.is_local),
         delivery=_delivery(voice, model_id),
-        speed=f"{fit(voice.tts_speed, model_id):g}×" if speeds(model_id) else "fixed",
+        speed=f"{fit(voice.tts_speed, model_id):g}×" if speeds(model_id) else FIXED,
         writes=f"writes in {voice.writes.title()} English"
         if voice.writes not in (None, "either")
         else "",
@@ -284,17 +285,24 @@ async def per_minute(model_id: str) -> float:
     return await speech_cost(model_id, output_seconds=60, characters=CHARS_PER_MINUTE)
 
 
+async def minutes(models: dict[str, bool]) -> dict[str, str]:
+    """What a minute costs on each of ``models`` (by id: whether it runs
+    here), as said: free here, else its price, each read once."""
+    said = {}
+    for model_id, local in models.items():
+        if local:
+            said[model_id] = FREE
+        elif rate := await per_minute(model_id):
+            said[model_id] = format_per_minute(rate)
+        else:
+            said[model_id] = UNPRICED
+    return said
+
+
 async def priced(heard: list[Speaker]) -> list[Speaker]:
-    """``heard`` with what a minute of each costs, each cloud model's price
-    read once."""
-    rates = {m: await per_minute(m) for m in {s.model_id for s in heard if not s.local}}
-
-    def cost(s: Speaker) -> str:
-        if s.local:
-            return FREE
-        return format_per_minute(rate) if (rate := rates[s.model_id]) else UNPRICED
-
-    return [s.model_copy(update={"cost": cost(s)}) for s in heard]
+    """``heard`` with what a minute of each costs (``minutes``)."""
+    costs = await minutes({s.model_id: s.local for s in heard})
+    return [s.model_copy(update={"cost": costs[s.model_id]}) for s in heard]
 
 
 def waited(wait_ms: int | None) -> str:

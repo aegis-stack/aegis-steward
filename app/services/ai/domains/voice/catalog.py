@@ -384,6 +384,17 @@ def fit(speed: float, model_id: str) -> float:
     return min(max(speed, span[0]), span[1]) if span else speed
 
 
+# A speech model with no speed (it says every line at its own pace).
+FIXED = "fixed speed"
+
+
+def speed_span(model_id: str) -> str:
+    """The speeds a speech model takes, as one reads them ("0.25–4×"), or
+    that it has none (``FIXED``)."""
+    span = speeds(model_id)
+    return f"{span[0]:g}–{span[1]:g}×" if span else FIXED
+
+
 def streams(model_id: str) -> bool:
     """Whether a speech model's audio can be passed on as it is made; one
     the catalog does not know is taken to be the speech endpoint's."""

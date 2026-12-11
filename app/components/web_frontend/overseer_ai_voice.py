@@ -153,11 +153,13 @@ async def _editor(db: AsyncSession, query: Mapping[str, str]) -> dict[str, Any]:
     )
     picked = design.parse_design(query)[0] if "voice" in query else None
     view = await design.design_view(db, int(query["profile"]), picked, query)
+    # A step this voice skips (one model alone says it) is the next one.
+    order = list(design.STEPS)
+    step = next(s for s in order[order.index(step) :] if s in view.steps)
     return {
         "editing": True,
         "view": view,
         "step": step,
-        "chosen_listen": _speak(view.voice, view.model),
         "on_calls": await _on_calls(db, view) if step == "review" else None,
         # Each provider's logo, served by the AI page's icon route; one
         # a server of yours runs has no catalog org, so its mark ships here.

@@ -2,9 +2,11 @@
 profile opened from the list, ``profiles``), in three steps over the API
 (``/api/v1/voice/design``), drawn from the designer's view as it comes:
 every pick and filter asks the server again. Voice: who it is (narrowed
-by gender, tone and accent; a provider without its key one line).
-Delivery: a style, the speed, and the dials and anything extra under
-Fine-tune. Review: what gets sent, heard unsaved, saved."""
+by gender, tone and accent; a provider without its key one line), on
+one of the models that say it, each with its facts. Delivery: a style,
+the speed, and the dials and anything extra under Fine-tune, off on a
+model that ignores them. Review: what gets sent, heard unsaved, saved.
+Every step plays the design as chosen so far."""
 
 from collections.abc import Callable
 from typing import Any
@@ -21,63 +23,9 @@ from app.components.frontend.controls import (
 from app.components.frontend.controls.buttons import PulseButton
 from app.components.frontend.controls.provider_icon import ProviderIcon
 from app.components.frontend.theme import AegisTheme as Theme
-from app.core.config import settings
 
-API = "/api/v1/voice"
-
-
-def preview(voice: str, model: str | None = None) -> str:
-    """Where ``voice`` is heard (on ``model`` where given): the voice API's
-    preview."""
-    return f"{API}/preview/{voice}" + (
-        f"?{urlencode({'model': model})}" if model else ""
-    )
-
-
-# The search's filters were sent (``finder.SENT``): a cleared one stays so.
-SENT = "filtered"
-
-
-def ticked(options: list[dict[str, Any]], named: bool = False) -> str:
-    """A checklist's first ticked option, as a dropdown's value."""
-    found = next((o for o in options if o["checked"]), None)
-    if found is None:
-        return ""
-    return f"{found['name']}:{found['value']}" if named else found["value"]
-
-
-def accent_choices(options: list[dict[str, Any]]) -> dict[str, str]:
-    """The accent checklist as one dropdown: each language (all its
-    accents), its accents indented under it."""
-    return {"": "Any"} | {
-        f"{o['name']}:{o['value']}": f"    {o['label']}"
-        if o["indent"]
-        else f"{o['label']} (all)"
-        for o in options
-    }
-
-
-def accent_picked(value: str) -> dict[str, list[str]]:
-    """An accent dropdown's value as the filters it sets: a language, or
-    one accent."""
-    name, _, picked = value.partition(":")
-    return {"language": [], "accent_of": []} | ({name: [picked]} if picked else {})
-
-
-def api(page: ft.Page) -> Any:
-    from app.components.frontend.state.session_state import get_session_state
-
-    return get_session_state(page).api_client
-
-
-def play(page: ft.Page, held: list[ft.Audio], path: str) -> None:
-    """``path`` heard, one at a time: a new one stops the last."""
-    for audio in held:
-        if audio in page.overlay:
-            page.overlay.remove(audio)
-    held[:] = [ft.Audio(src=f"http://localhost:{settings.PORT}{path}", autoplay=True)]
-    page.overlay.append(held[0])
-    page.update()
+from .controls import API, api, play, preview
+from .voice_search import SENT, accent_choices, accent_picked, ticked
 
 
 class VoiceEditor(ft.Column):
@@ -120,7 +68,17 @@ class VoiceEditor(ft.Column):
 
     def _show(self, view: dict[str, Any]) -> None:
         self._view = view
-        body = {"voice": self._who, "delivery": self._how, "review": self._review}
+        body = {
+            "voice": self._who,
+            "model": self._model,
+            "delivery": self._how,
+            "review": self._review,
+        }
+        # A step this voice skips (one model alone says it) is the next one.
+        order = list(body)
+        self._step = next(
+            s for s in order[order.index(self._step) :] if s in view["steps"]
+        )
         self.controls = [self._head(), body[self._step](), self._nav()]
         if self.page:
             self.update()
@@ -270,15 +228,56 @@ class VoiceEditor(ft.Column):
                     "search or narrow to see the rest.",
                     visible=more > 0,
                 ),
-                self._choose(
-                    "Spoken on",
-                    {m["id"]: f"{m['id']}: {m['note']}" for m in view["models"]},
-                    view["model"],
-                    lambda v: self._pick(model=v),
-                    width=520,
-                ),
+                self._spoken_on(view),
+                self._hear(),
             ],
             spacing=Theme.Spacing.SM,
+        )
+
+    def _spoken_on(self, view: dict[str, Any]) -> ft.Control:
+        """The one model that says the voice, where one alone does (its
+        step skipped)."""
+        if "model" in view["steps"]:
+            return ft.Row(visible=False)
+        [only] = view["models"]
+        return SecondaryText(
+            f"Spoken on {only['name']} · {only['facts']}", data="spoken_on"
+        )
+
+    def _model(self) -> ft.Control:
+        """The models that say the voice, each with its facts."""
+        view = self._view
+        return ft.Column(
+            [
+                ft.RadioGroup(
+                    value=view["model"],
+                    on_change=lambda e: self._pick(model=e.control.value),
+                    content=ft.Column(
+                        [
+                            ft.Row(
+                                [
+                                    ft.Radio(value=m["id"], label=m["name"], width=260),
+                                    SecondaryText(m["facts"], expand=True),
+                                ]
+                            )
+                            for m in view["models"]
+                        ],
+                        spacing=0,
+                    ),
+                ),
+                self._hear(),
+            ],
+            spacing=Theme.Spacing.SM,
+        )
+
+    def _hear(self) -> ft.Control:
+        """The design as chosen so far, heard unsaved: on every step."""
+        return ft.IconButton(
+            ft.Icons.VOLUME_UP,
+            icon_size=16,
+            tooltip="Listen",
+            data="hear",
+            on_click=lambda _: self.page.run_task(self._listen),
         )
 
     def _speed(self, view: dict[str, Any]) -> ft.Control:
@@ -289,7 +288,7 @@ class VoiceEditor(ft.Column):
         low, high = view["speed_range"]
         return ft.Row(
             [
-                SecondaryText("Speed"),
+                SecondaryText(f"Speed ({view['speed_span']})"),
                 ft.Slider(
                     min=low,
                     max=high,
@@ -308,6 +307,7 @@ class VoiceEditor(ft.Column):
             self._view["delivery"],
             self._view["chosen"],
         )
+        off = bool(view["ignores"])
         dials = [
             self._choose(
                 name.title(),
@@ -318,6 +318,15 @@ class VoiceEditor(ft.Column):
             )
             for name, choices in view["dials"].items()
         ]
+        # How she words things holds on any model: it is told to the one
+        # that writes her words.
+        writes = self._choose(
+            "Writes",
+            view["writes"],
+            delivery["writes"],
+            lambda v: self._pick(writes=v),
+            width=150,
+        )
         return ft.Column(
             [
                 ft.Row(
@@ -327,27 +336,19 @@ class VoiceEditor(ft.Column):
                         SecondaryText(
                             f"{chosen['detail']} · on {view['model']}" if chosen else ""
                         ),
-                        ft.IconButton(
-                            ft.Icons.VOLUME_UP,
-                            icon_size=16,
-                            tooltip="Listen",
-                            on_click=lambda _: play(
-                                self.page,
-                                self._held,
-                                preview(view["voice"], view["model"]),
-                            ),
-                        ),
+                        self._hear(),
                     ],
                     data="chosen",
                 ),
                 SecondaryText(
-                    f"{view['model']} {view['ignored_note']}",
+                    view["ignores"],
                     color=Theme.Colors.WARNING,
-                    visible=not view["follows"],
+                    visible=off,
                     data="ignores",
                 ),
                 ft.RadioGroup(
                     value=delivery["style"] or "",
+                    disabled=off,
                     on_change=lambda e: self._pick(style=e.control.value),
                     content=ft.Column(
                         [
@@ -364,19 +365,23 @@ class VoiceEditor(ft.Column):
                         spacing=0,
                     ),
                 ),
+                writes,
                 self._speed(view),
                 ft.ExpansionTile(
                     title=SecondaryText(f"Fine-tune ({view['tuning_note']})"),
                     initially_expanded=self._tuning,
                     on_change=lambda e: setattr(self, "_tuning", e.data == "true"),
                     controls=[
-                        ft.Row(dials, wrap=True, spacing=Theme.Spacing.MD),
+                        ft.Row(
+                            dials, wrap=True, spacing=Theme.Spacing.MD, disabled=off
+                        ),
                         SecondaryText(
                             f"On {view['model']} the accent comes with the voice: "
                             "pick a voice by accent on the Voice step.",
                             visible=not view["steers_accent"],
                         ),
                         ft.TextField(
+                            visible=not off,
                             label="Anything else (pronunciation, words to avoid, how to open)",
                             value=delivery["extra"] or "",
                             multiline=True,
@@ -395,9 +400,11 @@ class VoiceEditor(ft.Column):
         return ft.Column(
             [
                 BodyText(f"Voice: {chosen['name'] if chosen else view['voice']}"),
-                BodyText(
-                    f"Model: {view['model']}"
-                    + ("" if view["follows"] else " (ignores delivery instructions)")
+                BodyText(f"Model: {view['model']}"),
+                SecondaryText(
+                    view["ignores"],
+                    color=Theme.Colors.WARNING,
+                    visible=bool(view["ignores"]),
                 ),
                 BodyText(f"Style: {style['label']}"),
                 BodyText(f"Speed: {view['speed']}", visible=bool(view["speed_range"])),
