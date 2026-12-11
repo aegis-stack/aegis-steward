@@ -19,6 +19,7 @@ from app.components.frontend.dashboard.modals.voice_settings import (  # noqa: E
     voice_search,
 )
 from app.services.ai.domains.voice.delivery import TUNING_NOTE  # noqa: E402
+from tests.components.frontend._tree import walk  # noqa: E402
 
 MARIN = {
     "id": "marin",
@@ -54,6 +55,14 @@ VIEW: dict[str, Any] = {
         "delivery": "Delivery",
         "review": "Review",
     },
+    "lands": {s: s for s in ("voice", "model", "delivery", "review")},
+    "around": {
+        "voice": (None, "model"),
+        "model": ("voice", "delivery"),
+        "delivery": ("model", "review"),
+        "review": ("delivery", None),
+    },
+    "spoken_on": "",
     "chosen": MARIN,
     "find": {
         "q": "",
@@ -98,14 +107,12 @@ VIEW: dict[str, Any] = {
         {
             "id": "gpt-realtime-2.1-mini",
             "name": "GPT Realtime mini",
-            "note": "Reads",
             "instructions": True,
             "facts": "follows delivery · 0.25–1.5× · $0.02/min",
         },
         {
             "id": "tts-1",
             "name": "TTS-1",
-            "note": "Fast",
             "instructions": False,
             "facts": "ignores delivery · 0.25–4× · $0.01/min",
         },
@@ -137,13 +144,8 @@ def _editor(view: dict[str, Any] = VIEW) -> designer.VoiceEditor:
 
 
 def _found(control: Any, kind: type) -> list[Any]:
-    """Every ``kind`` control under ``control``."""
-    found = [control] if isinstance(control, kind) else []
-    for child in getattr(control, "controls", None) or []:
-        found += _found(child, kind)
-    if (content := getattr(control, "content", None)) is not None:
-        found += _found(content, kind)
-    return found
+    """Every ``kind`` control under ``control`` (``walk``)."""
+    return [node for node in walk(control) if isinstance(node, kind)]
 
 
 def test_a_pick_or_a_filter_is_the_query_the_server_reads() -> None:
@@ -277,22 +279,27 @@ def test_every_step_plays_the_design_as_chosen_so_far() -> None:
 
 
 def test_a_voice_one_model_says_is_spoken_on_it_without_a_choice() -> None:
-    [one] = VIEW["models"][:1]
-    alone = VIEW | {"models": [one], "steps": {"voice": "Voice", "review": "Review"}}
+    said = "Spoken on Qwen3-TTS 1.7B Base · ignores delivery"
+    alone = VIEW | {
+        "steps": {"voice": "Voice", "delivery": "Delivery", "review": "Review"},
+        "lands": VIEW["lands"] | {"model": "delivery"},
+        "around": {"voice": (None, "delivery"), "delivery": ("voice", "review")},
+        "spoken_on": said,
+    }
     editor = _editor(alone)
     editor._step = "model"
 
-    spoken = editor._spoken_on(alone)
     editor._show(alone)
+    spoken = [t for t in _found(editor._who(), ft.Text) if t.data == "spoken_on"]
 
-    assert spoken.value == f"Spoken on {one['name']} · {one['facts']}"
-    assert editor._step == "review"  # a skipped step is the next one
+    assert editor._step == "delivery"  # where the server says it lands
+    assert [(t.value, t.visible) for t in spoken] == [(said, True)]
 
 
 def test_the_model_step_lists_each_model_with_its_facts() -> None:
-    said = [t.value for t in _found(_editor()._model(), ft.Text)]
+    facts = [t.value for t in _found(_editor()._model(), ft.Text) if t.data == "facts"]
 
-    assert [m["facts"] for m in VIEW["models"]] == [v for v in said if "·" in (v or "")]
+    assert facts == [m["facts"] for m in VIEW["models"]]
 
 
 def test_speed_is_offered_only_where_the_model_takes_one() -> None:

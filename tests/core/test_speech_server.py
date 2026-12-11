@@ -215,13 +215,11 @@ async def test_a_server_says_which_models_it_holds_on_disk(
 ) -> None:
     """What ``scripts/mlx_audio_host.py`` reports; None from a server
     without the route, or none at all."""
-    serving(
-        monkeypatch,
-        {"/v1/models/cached": {"data": [{"id": "qwen", "size": 3 * 2**30}]}},
-    )
+    route = "/v1/models/cached"
+    serving(monkeypatch, {route: {"data": [{"id": "qwen", "size": 3 * 2**30}]}})
 
-    assert await speech_server.cached(URL) == {"qwen": 3 * 2**30}
-    for refused in ({}, {"/v1/models/cached": 403}, {"/v1/models/cached": b"<html>"}):
+    assert await speech_server.cached(URL, route) == {"qwen": 3 * 2**30}
+    for refused in ({}, {route: 403}, {route: b"<html>"}):
         monkeypatch.undo()
         serving(monkeypatch, refused)
-        assert await speech_server.cached(URL) is None
+        assert await speech_server.cached(URL, route) is None

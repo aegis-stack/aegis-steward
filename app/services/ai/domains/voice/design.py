@@ -9,6 +9,7 @@ draw it as it comes, the voices already narrowed and the design already
 the form fields the server reads back (``parse_design``). Needs a database.
 """
 
+import asyncio
 from typing import Any, Self
 
 from pydantic import ValidationError, model_validator
@@ -35,6 +36,7 @@ from app.services.ai.domains.voice.delivery import (
     compose,
     dials,
     opened,
+    spoken_dials,
     styles,
     tuned,
     voiced,
@@ -46,12 +48,6 @@ from app.services.ai.domains.voice.finder import (
     blend_for,
     find,
     voice_from,
-)
-from app.services.ai.domains.voice.fitting import (
-    STEPS as STEPS,  # the editor reads them here
-)
-from app.services.ai.domains.voice.fitting import (
-    ModelChoice,
 )
 from app.services.ai.domains.voice.models import (
     TTS_KEYS,
@@ -71,7 +67,6 @@ from app.services.ai.domains.voice.tts.cloning import kept
 from app.services.ai.models.voice import VoiceProfile
 
 SPEED_RANGE = (TTS_SPEED_MIN, TTS_SPEED_MAX)
-# A profile's editor, in three steps: who it is, how it talks, a last look.
 # One passage for every preview, so voices are compared on the same words:
 # a figure, some bad news, and a question.
 PREVIEW_TEXT = (
@@ -140,7 +135,12 @@ class DesignView(Frozen):
     form the server reads."""
 
     profile: VoiceProfile
+    # The steps, where each asked for lands, each one's back and next, and
+    # the one model where there is no choice (``fitting.fit_steps``).
     steps: dict[str, str]
+    lands: dict[str, str]
+    around: dict[str, tuple[str | None, str | None]]
+    spoken_on: str
     # The chosen voice, pinned above the search (``find``).
     chosen: VoiceChoice | None
     find: Finding
@@ -150,18 +150,18 @@ class DesignView(Frozen):
     logos: dict[str, Logo]
     locked: list[LockedProvider]
     styles: dict[str, StyleChoice]
-    # Each spoken dial's choices, by value and as labeled; accent only where
-    # the model steers it (else it comes with the voice: ``steers_accent``).
+    # Each spoken dial's choices (``delivery.spoken_dials``), by value and as
+    # labeled; accent only where the model steers it (else it comes with
+    # the voice: ``steers_accent``).
     dials: dict[str, dict[str, str]]
-    # How she words things: told to the model that writes her words, not
-    # the speech model, so it holds on any model (``delivery.wording``).
+    # Writes' choices: on any model (``delivery.wording``).
     writes: dict[str, str]
     steers_accent: bool
     voice: str
     model: str
-    models: list[ModelChoice]
+    models: list[fitting.ModelChoice]
     # Why the model takes none of her delivery, naming the models that say
-    # the voice that would; "" where it takes it (``_ignores``).
+    # the voice that would; "" where it takes it (``fitting.ignores``).
     ignores: str
     delivery: Delivery
     speed: float
@@ -269,10 +269,15 @@ async def design_view(
     )
     model = speaking_model(shown.voice, shown.model or profile.tts_model) or ""
     spoken, accent = get_voice(shown.voice), "accent" in steers(model)
-    voices, locked = await _voices(shown.voice, spoken)
+    (voices, locked), models = await asyncio.gather(
+        _voices(shown.voice, spoken), fitting.models(spoken)
+    )
     chosen = next((v for v in voices if v.id == shown.voice), None)
     speed = fit(shown.speed, model)
-    models = await fitting.models(spoken)
+    labeled = {
+        dial: {choice: choice.title() for choice in choices}
+        for dial, choices in dials().items()
+    }
     return DesignView(
         profile=VoiceProfile(
             id=profile.id,
@@ -283,7 +288,7 @@ async def design_view(
             tts_model=model or None,
             **_columns(shown, model),
         ),
-        steps=fitting.steps_for(models),
+        **fitting.fit_steps(models),
         chosen=chosen,
         find=find(voices, chosen, query),
         blend=blend_for(shown.voice),
@@ -296,12 +301,8 @@ async def design_view(
             )
             for key, s in styles().items()
         },
-        dials={
-            dial: {choice: choice.title() for choice in choices}
-            for dial, choices in dials().items()
-            if dial not in ("writes", "accent") or (dial == "accent" and accent)
-        },
-        writes={choice: choice.title() for choice in dials()["writes"]},
+        dials={d: labeled[d] for d in spoken_dials(accent)},
+        writes=labeled["writes"],
         steers_accent=accent,
         voice=shown.voice,
         model=model,
@@ -359,7 +360,7 @@ def _said(exc: ValidationError) -> list[str]:
     return [e["msg"].removeprefix("Value error, ") for e in exc.errors()]
 
 
-def _spoken_on(picked: Design, model: str | None) -> str:
+def _heard_on(picked: Design, model: str | None) -> str:
     """The model a design is heard on: its own, else ``model`` where that
     speaks the voice, else one that does."""
     return speaking_model(picked.voice, picked.model or model) or ""
@@ -369,7 +370,7 @@ def _columns(picked: Design, model: str | None) -> dict[str, Any]:
     """The profile's columns a design sets besides the voice itself
     (``profiles.give_voice``): the speed it takes on the model it is heard
     on, and the choices."""
-    spoken_on = _spoken_on(picked, model)
+    spoken_on = _heard_on(picked, model)
     return {
         "tts_speed": fit(picked.speed, spoken_on),
         **picked.delivery.model_dump(),

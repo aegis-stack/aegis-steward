@@ -28,7 +28,8 @@ from app.services.ai.domains.voice import overview, profiles  # noqa: E402
 from app.services.ai.domains.voice.catalog import get_tts_model  # noqa: E402
 from app.services.ai.domains.voice.tts import server  # noqa: E402
 from app.services.ai.models.voice import VoiceProfile  # noqa: E402
-from tests._voice_catalog import CLONED, keep_voice_settings, only_profile  # noqa: E402
+from tests._voice_catalog import keep_voice_settings, only_profile  # noqa: E402
+from tests._voice_settings import CLONED  # noqa: E402
 from tests.web.dom import none, one, row_text, select, text, triggers  # noqa: E402
 from tests.web.overseer import AI, on_session, sign_in, status_with  # noqa: E402
 

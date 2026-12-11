@@ -10,11 +10,7 @@ from typing import Any
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services.ai.domains.voice.tts import get_tts_config
-from app.services.ai.domains.voice.tts.server import clone_of
 from app.services.ai.fixtures.llm_fixtures import load_all_llm_fixtures
-
-# bf_lily, cloned: a voice only Qwen3-TTS Base speaks.
-CLONED = clone_of("local_server:bf_lily") or ""
 
 
 def told(settings: Any) -> str:

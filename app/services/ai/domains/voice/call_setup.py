@@ -7,6 +7,7 @@ adds the call up a minute at a time, so the dialog says what was picked
 rather than leaving it in fine print.
 """
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -129,7 +130,8 @@ def misfit(voice: VoiceProfile, live: Any | None) -> str:
     return f"{title} speaks {vendor.name if vendor else by.value} voices"
 
 
-def _local(providers: list[Any], provider_id: str) -> bool:
+def runs_here(providers: list[Any], provider_id: str) -> bool:
+    """Whether ``provider_id`` (one of ``providers``) runs here."""
     return any(p.id == provider_id and p.is_local for p in providers)
 
 
@@ -139,7 +141,7 @@ def hears(settings: Any) -> Part:
     found = get_stt_model(used["stt_model"])
     return Part(
         found.name if found else used["stt_model"],
-        local=_local(get_stt_providers(), used["stt_provider"]),
+        local=runs_here(get_stt_providers(), used["stt_provider"]),
         model=used["stt_model"],
     )
 
@@ -253,7 +255,7 @@ def speaker(
         model=model.name if model else model_id,
         model_id=model_id,
         engine=engine.name if engine else provider,
-        local=bool(engine and engine.is_local),
+        local=runs_here(get_tts_providers(), provider),
         delivery=_delivery(voice, model_id),
         speed=f"{fit(voice.tts_speed, model_id):g}×" if speeds(model_id) else FIXED,
         writes=f"writes in {voice.writes.title()} English"
@@ -287,16 +289,16 @@ async def per_minute(model_id: str) -> float:
 
 async def minutes(models: dict[str, bool]) -> dict[str, str]:
     """What a minute costs on each of ``models`` (by id: whether it runs
-    here), as said: free here, else its price, each read once."""
-    said = {}
-    for model_id, local in models.items():
-        if local:
-            said[model_id] = FREE
-        elif rate := await per_minute(model_id):
-            said[model_id] = format_per_minute(rate)
-        else:
-            said[model_id] = UNPRICED
-    return said
+    here), as said: free here, else its price, the prices read at once."""
+    said = await asyncio.gather(*(_minute(m, here) for m, here in models.items()))
+    return dict(zip(models, said, strict=True))
+
+
+async def _minute(model_id: str, here: bool) -> str:
+    if here:
+        return FREE
+    rate = await per_minute(model_id)
+    return format_per_minute(rate) if rate else UNPRICED
 
 
 async def priced(heard: list[Speaker]) -> list[Speaker]:
@@ -326,7 +328,7 @@ async def chain_summary(
     used = _models(_in(voice, settings))
     heard = hears(settings)
     said = Part(
-        used["tts_model"], local=_local(get_tts_providers(), used["tts_provider"])
+        used["tts_model"], local=runs_here(get_tts_providers(), used["tts_provider"])
     )
     cloud = [
         verb for verb, part in (("hears", heard), ("speaks", said)) if not part.local

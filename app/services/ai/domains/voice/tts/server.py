@@ -19,6 +19,7 @@ from typing import Any
 
 from app.core import speech_server
 from app.core.voice_settings import setting_default
+from scripts.mlx_audio_host import CACHED
 
 from .. import library
 from ..models import (
@@ -72,6 +73,7 @@ DESIGNED = "designed"
 # ``cloned:<source voice id>``, and ``@<the kept clip's key>`` once saved.
 CLONED = "cloned:"
 _QWEN = "mlx-community/Qwen3-TTS-12Hz-{}-bf16"
+QWEN_FAST = DEFAULT_TTS_MODELS[TTSProvider.MLX_AUDIO]
 QWEN_CUSTOM = _QWEN.format("1.7B-CustomVoice")
 QWEN_DESIGN = _QWEN.format("1.7B-VoiceDesign")
 QWEN_BASE = _QWEN.format("1.7B-Base")
@@ -95,7 +97,7 @@ def _qwen_model(id: str, about: str, steers: tuple[str, ...] = ()) -> ModelInfo:
 # The 1.7B at full precision: 0.2 s to first audio here, the 0.6B's 0.1 s.
 QWEN_MODELS = (
     _qwen_model(
-        DEFAULT_TTS_MODELS[TTSProvider.MLX_AUDIO],
+        QWEN_FAST,
         "Its nine speakers, fast; follows no delivery",
     ),
     _qwen_model(
@@ -225,6 +227,9 @@ class Server:
     # server whose streamed WAV is a file per piece (a player stops at the
     # first one's end); None for one that streams one WAV.
     pcm_rate: int | None = None
+    # Where it says which models it holds on disk (``speech_server.cached``);
+    # None for a server that does not.
+    cached_at: str | None = None
 
     @property
     def prefix(self) -> str:
@@ -315,6 +320,7 @@ SPOKEN = {
             },
             delivery="instruct",
             pcm_rate=24_000,
+            cached_at=CACHED,  # through our wrapper
         ),
     )
 }
