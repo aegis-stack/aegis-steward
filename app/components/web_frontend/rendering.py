@@ -409,6 +409,7 @@ templates.env.globals["hx_load"] = hx_load
 templates.env.globals["hx_dialog"] = hx_dialog
 templates.env.globals["hx_drawer"] = hx_drawer
 templates.env.globals["hx_dialog_post"] = hx_dialog_post
+templates.env.globals["hx_post"] = hx_post
 templates.env.filters.update(FILTERS)
 templates.env.globals["hx_drawer_post"] = hx_drawer_post
 
