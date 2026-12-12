@@ -22,6 +22,7 @@ from app.components.backend.api.finance.recurring import (
     rescan_recurring,
 )
 from app.components.web_frontend import ranges
+from app.components.web_frontend.confirming import confirm_dialog, gone
 from app.components.web_frontend.filters import cents_to_input, money_to_cents
 from app.components.web_frontend.nav import section
 from app.components.web_frontend.rendering import (
@@ -306,17 +307,35 @@ async def rescan(
     )
 
 
-@router.delete("/{stream_id:int}", include_in_schema=False)
-async def delete(
+@router.get("/{stream_id:int}/delete", include_in_schema=False)
+async def delete_question(
+    request: Request,
     stream_id: int,
     service: FinanceService = Depends(get_finance_service),
     owner_user_id: int | None = Depends(get_owner_user_id),
 ) -> Response:
-    """Soft-delete; the row's outerHTML swap with an empty body removes it."""
+    stream = await _stream(service, stream_id, owner_user_id)
+    return confirm_dialog(
+        request,
+        title=f"Delete {stream.name}?",
+        body="It drops out of Bills & Income and the forecast.",
+        url=f"{SECTION.path}/{stream_id}",
+        label="Delete",
+    )
+
+
+@router.delete("/{stream_id:int}", include_in_schema=False)
+async def delete(
+    request: Request,
+    stream_id: int,
+    service: FinanceService = Depends(get_finance_service),
+    owner_user_id: int | None = Depends(get_owner_user_id),
+) -> Response:
+    """Soft-delete, asked first; its row leaves the table."""
     stream = await _stream(service, stream_id, owner_user_id)
     await service.delete_recurring(stream_id, owner_user_id=owner_user_id)
     await service.db.commit()
-    return with_toast(Response(status_code=200), f"Deleted {stream.name}.")
+    return gone(request, f"stream-{stream_id}", f"Deleted {stream.name}.")
 
 
 # --- pause --------------------------------------------------------------

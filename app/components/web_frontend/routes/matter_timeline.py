@@ -14,6 +14,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from starlette.responses import Response
 
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.nav import section
 from app.components.web_frontend.rendering import (
     dialog,
@@ -148,13 +149,11 @@ async def forget_event_confirm(
     """Ask first. A typed line is easy to lose and there is no undo."""
     async with get_async_session() as db:
         event = or_404(await MatterEventService(db).get(event_id))
-    return dialog(
+    return confirm_dialog(
         request,
-        "partials/matters/forget.html",
         title="Remove this?",
         body=event.summary,
         url=f"{SECTION.path}/{matter_id}/events/{event_id}",
-        method="delete",
     )
 
 

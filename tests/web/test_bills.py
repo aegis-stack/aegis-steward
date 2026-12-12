@@ -17,7 +17,7 @@ from app.services.finance.constants import PAUSE_INDEFINITE
 from app.services.finance.service import FinanceService
 from app.services.finance.utils import current_date
 from tests.web.conftest import Ledger, Streams
-from tests.web.dom import none, one, oob, select, table_rows, text, triggers
+from tests.web.dom import asked, none, one, oob, select, table_rows, text, triggers
 
 STATUS = "Status"
 
@@ -305,15 +305,23 @@ class TestRowActions:
         assert response.status_code == 422
         one(response.text, '[role="alert"]')
 
-    def test_delete_removes_the_row(self, client: TestClient, streams: Streams) -> None:
+    @pytest.mark.queryspy(allow_n_plus_one=True)  # the page, its question, the delete
+    def test_delete_asks_in_the_dialog_then_the_row_goes(
+        self, client: TestClient, streams: Streams
+    ) -> None:
         page = client.get("/bills").text
-        button = one(
-            page, f'#stream-{streams.rent} [hx-delete="/bills/{streams.rent}"]'
+        opener = one(
+            page, f'#stream-{streams.rent} [hx-get="/bills/{streams.rent}/delete"]'
         )
-        assert button.get("hx-target") == "closest tr"
-        assert button.get("hx-confirm")
-        response = client.delete(f"/bills/{streams.rent}")
-        assert response.status_code == 200 and response.text == ""
+        title, button = asked(client, opener)
+        assert title == "Delete Rent?"
+        response = client.delete(button.get("hx-delete"))
+        primary, siblings = oob(response.text)
+        assert primary == []
+        assert [(s.get("id"), s.get("hx-swap-oob")) for s in siblings] == [
+            (f"stream-{streams.rent}", "delete")
+        ]
+        assert "dialog:close" in triggers(response)
         assert "Rent" not in rows_by_name(client.get("/bills").text)
 
     def test_unknown_stream_is_404(self, client: TestClient, streams: Streams) -> None:

@@ -163,6 +163,13 @@ class TestDropdown:
 
 
 class TestConfirm:
+    def test_no_template_asks_with_the_browser_s_popup(self) -> None:
+        """Every confirmation is the app's own modal (``confirm_dialog``);
+        the browser's ``hx-confirm`` box is unstyled and its button says OK."""
+        root = Path(templates.env.loader.searchpath[0])
+        asking = [p.name for p in root.rglob("*.html") if "hx-confirm" in p.read_text()]
+        assert asking == []
+
     def test_destructive_verb_and_a_way_out(self) -> None:
         html = render(
             '{{ confirm("Remove Savings?", "It goes away.", "/accounts/3") }}'

@@ -24,7 +24,7 @@ from app.services.finance.adapters.providers.simplefin import DEMO_PAGE
 from app.services.finance.service import FinanceService
 from tests._secret_settings import secret_settings, use_store
 from tests.web.conftest import Ledger, Streams
-from tests.web.dom import none, one, select, table_rows, text, triggers
+from tests.web.dom import asked, none, one, select, table_rows, text, triggers
 
 
 def nav(page: str) -> list[str]:
@@ -384,8 +384,8 @@ class TestConnections:
         confirm = one(card, f'[hx-get="/settings/connections/{connection}/remove"]')
         assert confirm.get("hx-target") == "#dialog-body"
 
-        dialog = hx.get(f"/settings/connections/{connection}/remove").text
-        one(dialog, f'[hx-delete="/settings/connections/{connection}"]')
+        _, button = asked(hx, f"/settings/connections/{connection}/remove")
+        assert button.get("hx-delete") == f"/settings/connections/{connection}"
         response = client.delete(f"/settings/connections/{connection}")
         assert "dialog:close" in triggers(response)
         none(client.get("/settings").text, f"#connection-{connection}")

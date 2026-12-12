@@ -36,7 +36,7 @@
   <div class="flex items-center gap-3">
     {{ primary_button("Save", type="submit") }}
     {% if party %}
-    {{ action("Remove", 'hx-delete="/contacts/' ~ party.id ~ '" hx-swap="none" hx-confirm="Remove ' ~ party.name ~ '? Anything pointing at them keeps its meaning."', tone="danger") }}
+    {{ action("Remove", hx_dialog("/contacts/" ~ party.id ~ "/remove"), tone="danger") }}
     {% endif %}
   </div>
 </form>

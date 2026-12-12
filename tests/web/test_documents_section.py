@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app.core.pdf import pdf_bytes
-from tests.web.dom import location, none, one, select, text, triggers
+from tests.web.dom import asked, location, none, one, select, text, triggers
 
 
 def _file(client: TestClient, title: str = "letter.pdf") -> int:
@@ -103,8 +103,9 @@ class TestDelete:
         opener = one(dialog, "[data-delete]")
         assert opener.get("hx-get") == f"/documents/{document_id}/delete"
 
-        confirm = client.get(f"/documents/{document_id}/delete").text
-        button = one(confirm, f'button[hx-delete="/documents/{document_id}"]')
+        title, button = asked(client, opener)
+        assert title == "Delete junk.pdf?"
+        assert button.get("hx-delete") == f"/documents/{document_id}"
         assert button.get("hx-swap") == "none"
 
     def test_deleting_takes_it_off_the_shelf_and_closes_the_dialog(

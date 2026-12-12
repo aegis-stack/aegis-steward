@@ -15,6 +15,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from starlette.responses import Response
 
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.documents import (
     DocumentForm,
     document_dialog,
@@ -234,14 +235,13 @@ async def delete_confirm(request: Request, document_id: int) -> Response:
     """Ask first: there is no undo, and the bytes go with it."""
     async with get_async_session() as db:
         found = await _filed(db, document_id)
-    return dialog(
+    return confirm_dialog(
         request,
-        "partials/matters/forget.html",
         title=f"Delete {found.title}?",
         body="The document, the text read off it, and its labels all go. "
         "Anything filed against it lets go of it. There is no undo.",
         url=f"{SECTION.path}/{document_id}",
-        method="delete",
+        label="Delete",
     )
 
 

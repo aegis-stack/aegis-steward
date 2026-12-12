@@ -33,6 +33,7 @@ from app.components.backend.api.finance.planning import (
     list_envelopes,
 )
 from app.components.backend.api.finance.register import hydrate_transactions
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.filters import account_params, money
 from app.components.web_frontend.rendering import (
     dialog,
@@ -46,7 +47,6 @@ from app.components.web_frontend.routes.finance.budget_display import (
     budget_dialog,
     eta_caption,
     past_month,
-    remove_dialog,
     removed,
     stats_context,
     with_strip,
@@ -367,7 +367,7 @@ async def upsert_line(
 
 @router.get("/lines/{line_id:int}/remove", include_in_schema=False)
 async def remove_line_form(request: Request, line_id: int) -> Response:
-    return remove_dialog(
+    return confirm_dialog(
         request,
         title="Remove this limit?",
         body="The month stays decided: last month's limit is not copied back in.",

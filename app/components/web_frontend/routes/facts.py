@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlmodel.ext.asyncio.session import AsyncSession
 from starlette.responses import Response
 
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.filters import parse_date
 from app.components.web_frontend.nav import section
 from app.components.web_frontend.rendering import (
@@ -237,12 +238,11 @@ async def forget_confirm(request: Request, fact_id: int) -> Response:
     async with get_async_session() as db:
         fact = or_404(await FactService(db).get(fact_id))
         said = one_line(fact)
-    return dialog(
+    return confirm_dialog(
         request,
-        "partials/matters/forget.html",
         title=f"Remove this {word('fact')}?",
         body=said,
-        url=f"{SECTION.path}{FACT.split('{')[0]}{fact_id}/forget",
+        url=f"{SECTION.path}/facts/{fact_id}/forget",
         method="post",
     )
 

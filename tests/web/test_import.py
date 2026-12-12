@@ -9,7 +9,7 @@ import pytest
 from app.services.finance.adapters.importers.bundle import pack
 from tests.services.app_exports import CHASE, xlsx, ynab, ynab_row
 from tests.web.conftest import HX, Ledger, follow
-from tests.web.dom import none, one, select, stat, text, triggers
+from tests.web.dom import asked, none, one, select, stat, text, triggers
 
 FIXTURES = Path(__file__).parent.parent / "services" / "finance" / "fixtures"
 QIF = (
@@ -629,9 +629,9 @@ class TestUndo:
     ) -> None:
         url = self._imported(live_client, ledger)
 
-        confirm = live_client.get(url, headers=HX).text
+        _, button = asked(live_client, url)
 
-        one(confirm, f'button[hx-post="{url}"]')
+        assert button.get("hx-post") == url
 
     def test_undo_takes_the_file_back(
         self, live_client: TestClient, ledger: Ledger, job_session: None

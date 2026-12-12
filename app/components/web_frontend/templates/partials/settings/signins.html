@@ -1,7 +1,8 @@
-{# The sign-ins on one party, inside their dialog.
+{# The sign-ins on one party, a card on the contact's page.
 
    Every verb answers with this whole block (pattern 2), because adding,
-   editing and revealing all change what the list says.
+   editing and revealing all change what the list says; a Remove, asked
+   in the modal, answers with it out of band (``oob``).
 
    A password is never in the listing. ``revealed`` carries the one that
    was asked for, and the next swap takes it away again - a page that
@@ -10,7 +11,7 @@
 {% from "components/macros/form.html" import field, text_input, pick_or_add, primary_button, action, control %}
 {% from "components/macros/feedback.html" import error_banner %}
 {% from "components/macros/layout.html" import contact_link %}
-<div id="sign-ins" class="space-y-3">
+<div id="sign-ins"{% if oob %} hx-swap-oob="true"{% endif %} class="space-y-3">
   {{ error_banner(errors) }}
   {% if signins %}
   <ul class="divide-y divide-aegis-border/60">
@@ -34,7 +35,7 @@
         {{ action("Show", hx_swap("/contacts/signins/" ~ signin.id ~ "/reveal", "#sign-ins", "post")) }}
         {% endif %}
         {{ action("Edit", hx_swap("/contacts/signins/" ~ signin.id ~ "/edit", "#sign-ins")) }}
-        {{ action("Remove", hx_swap("/contacts/signins/" ~ signin.id, "#sign-ins", "delete") ~ (' hx-confirm="Remove ' ~ (signin.label|e) ~ '?"')|safe, tone="danger") }}
+        {{ action("Remove", hx_dialog("/contacts/signins/" ~ signin.id ~ "/remove"), tone="danger") }}
       </div>
     </li>
     {% endfor %}

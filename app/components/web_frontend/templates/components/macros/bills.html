@@ -25,6 +25,6 @@
   {% else %}
   {{ menu_item("Mute", 'hx-post="' ~ base ~ '/mute" ' ~ swap) }}
   {% endif %}
-  {{ menu_item("Delete", 'hx-delete="' ~ base ~ '" ' ~ swap ~ ' hx-confirm="Delete ' ~ row.name ~ '? It drops out of Bills & Income and the forecast."', danger=True) }}
+  {{ menu_item("Delete", hx_dialog(base ~ "/delete"), danger=True) }}
 {% endcall %}
 {% endmacro %}

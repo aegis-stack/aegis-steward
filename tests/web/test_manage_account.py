@@ -10,7 +10,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.services.finance.models import FinanceAccount
 from app.services.finance.utils import current_date
 from tests.web.conftest import Ledger
-from tests.web.dom import location, none, one, select, text, triggers
+from tests.web.dom import asked, location, none, one, select, text, triggers
 
 
 class TestMenu:
@@ -113,10 +113,9 @@ class TestRemove:
     def test_confirm_then_remove(
         self, client: TestClient, hx: TestClient, ledger: Ledger
     ) -> None:
-        confirm = hx.get(f"/accounts/{ledger.savings}/remove").text
-        button = one(confirm, f'[hx-delete="/accounts/{ledger.savings}"]')
-        assert button is not None
-        assert "Savings" in text(one(confirm, "h2"))
+        title, button = asked(hx, f"/accounts/{ledger.savings}/remove")
+        assert button.get("hx-delete") == f"/accounts/{ledger.savings}"
+        assert "Savings" in title
 
         response = client.delete(f"/accounts/{ledger.savings}")
         assert location(response) == "/accounts"

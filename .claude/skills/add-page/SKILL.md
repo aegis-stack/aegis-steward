@@ -97,6 +97,13 @@ Ending a dialog:
   sends `HX-Current-URL` with every request; a dialog that hardcodes its
   destination sends people somewhere they did not ask to go.
 
+Asking first (`confirming.py`), never `hx-confirm` (a test refuses it):
+
+- `confirm_dialog(request, title=, body=, url=, label=, method=)` — the
+  question in the one modal; its button sends `method` to `url`, swaps nothing
+- `gone(request, element_id, toast)` — the answer: the element out of band,
+  the dialog shut, the toast
+
 ## The macro kit
 
 Before writing markup, look for the macro. There are already ~85 of them.
