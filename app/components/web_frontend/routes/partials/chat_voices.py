@@ -25,6 +25,7 @@ from fastapi.responses import HTMLResponse, Response
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.components.backend.api.ai.service import ai_service
+from app.components.backend.api.ai.speech import heard
 from app.components.web_frontend import chat_calls
 from app.components.web_frontend import chat_models as models
 from app.components.web_frontend import chat_surface as chat
@@ -33,7 +34,6 @@ from app.components.web_frontend.rendering import dialog, templates, with_toast
 from app.core.config import settings
 from app.core.db import get_async_db
 from app.services.ai.service import (
-    TTSService,
     VoiceProfile,
     call_setup,
     design,
@@ -108,6 +108,7 @@ def add_voice_routes(router: APIRouter, mount: ChatSurface) -> None:
             calling=engine,
             chip_oob=chip,
             errors=errors or [],
+            unloaded=profiles.unloaded,
             new_name=new_name,
         )
 
@@ -384,9 +385,6 @@ def add_voice_routes(router: APIRouter, mount: ChatSurface) -> None:
     async def preview_voice(profile_id: int) -> Response:
         """The preview passage in THIS profile's voice, whichever one is
         active."""
-        voice_settings = await profiles.profile_voice(profile_id, settings)
-        if voice_settings is None:
-            raise HTTPException(status_code=404)
-        tts = TTSService(voice_settings)
-        said = await chat.synthesize(design.PREVIEW_TEXT, tts=tts)
-        return Response(content=said.audio, media_type=said.media_type)
+        return await heard(
+            await profiles.profile_voice(profile_id, settings), design.PREVIEW_TEXT
+        )

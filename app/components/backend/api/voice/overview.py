@@ -12,7 +12,6 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.components.backend.api.ai.service import ai_service
-from app.core.log import logger
 import app.services.ai.service as ai
 from app.services.ai.service import (
     Pronunciation,
@@ -88,29 +87,14 @@ if KEEPS_PROFILES:
     from fastapi import Request
     from fastapi.responses import Response
 
+    from app.components.backend.api.ai.speech import heard
     from app.core.config import settings
     from app.services.ai.service import (
-        SpeechRequest,
-        TTSService,
         call_setup,
         clips,
         design,
         profiles,
     )
-
-    async def _heard(voice_settings: Any, missing: str = "") -> Response:
-        """The preview passage said with ``voice_settings`` (404 ``missing``
-        where there are none)."""
-        if voice_settings is None:
-            raise HTTPException(404, missing)
-        try:
-            said = await TTSService(voice_settings).synthesize(
-                SpeechRequest(text=design.PREVIEW_TEXT)
-            )
-        except Exception:  # the provider's own: a key, the network, a format
-            logger.exception("Voice preview failed")
-            raise HTTPException(503, "The voice could not be heard") from None
-        return Response(content=said.audio, media_type=said.media_type)
 
     def _picked(query: Any) -> Any:
         picked, errors = design.parse_design(query)
@@ -143,15 +127,17 @@ if KEEPS_PROFILES:
     @router.get("/design/preview")
     async def design_preview(request: Request) -> Response:
         """The choices in the query heard unsaved, as they would be said."""
-        return await _heard(
-            design.design_settings(_picked(request.query_params), settings)
+        return await heard(
+            design.design_settings(_picked(request.query_params), settings),
+            design.PREVIEW_TEXT,
         )
 
     @router.get("/design/profiles/{profile_id}/preview")
     async def profile_preview(profile_id: int) -> Response:
         """A saved profile's voice, whichever one is in use."""
-        return await _heard(
+        return await heard(
             await profiles.profile_voice(profile_id, settings),
+            design.PREVIEW_TEXT,
             missing=f"No voice profile {profile_id}",
         )
 
@@ -159,10 +145,10 @@ if KEEPS_PROFILES:
     async def clip_audio(clip_id: int, db: Any = Depends(_session)) -> Response:
         """A clip's own audio, the voice its clone is spoken from."""
         try:
-            heard = await clips.heard(db, clip_id)
+            audio = await clips.heard(db, clip_id)
         except (clips.ClipError, LookupError) as exc:
             raise HTTPException(404, str(exc)) from None
-        return Response(content=heard, media_type="audio/wav")
+        return Response(content=audio, media_type="audio/wav")
 
     @router.get("/design/profiles", response_model=list[call_setup.Speaker])
     async def design_profiles(db: Any = Depends(_session)) -> Any:

@@ -722,15 +722,17 @@ async def holder(
 
 
 @pytest.fixture(autouse=True)
-def _no_clip_names(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The clips' names as last read (``server.CLIP_NAMES``) are the
-    process's: each test starts with none, so one test's clips are not
-    another's voices."""
+def _no_voice_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The clips' names as last read (``server.CLIP_NAMES``) and the
+    previews said (``service.KEPT``) are the process's: each test starts
+    with none, so one test's clips are not another's voices, nor its
+    previews another's audio."""
     try:
-        from app.services.ai.domains.voice.tts import server
+        from app.services.ai.domains.voice.tts import server, service
     except ImportError:  # no voice in this stack
         return
     monkeypatch.setattr(server, "CLIP_NAMES", {})
+    monkeypatch.setattr(service, "KEPT", type(service.KEPT)())
 
 
 @pytest.fixture
@@ -751,7 +753,7 @@ def clip_speech(
         def __init__(self, voice_settings: Any) -> None:
             self.voice = voice_settings.TTS_VOICE
 
-        async def synthesize(self, request: Any) -> Any:
+        async def synthesize(self, request: Any, **_: Any) -> Any:
             said.append((self.voice, request.text, async_db_session.in_transaction()))
             return SimpleNamespace(audio=wav(b"\0\0" * 2_400))
 
