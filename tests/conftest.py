@@ -722,6 +722,44 @@ async def holder(
 
 
 @pytest.fixture(autouse=True)
+def _no_clip_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The clips' names as last read (``server.CLIP_NAMES``) are the
+    process's: each test starts with none, so one test's clips are not
+    another's voices."""
+    try:
+        from app.services.ai.domains.voice.tts import server
+    except ImportError:  # no voice in this stack
+        return
+    monkeypatch.setattr(server, "CLIP_NAMES", {})
+
+
+@pytest.fixture
+def clip_speech(
+    monkeypatch: pytest.MonkeyPatch, async_db_session: AsyncSession
+) -> list[tuple[str, str, bool]]:
+    """What each clip made of a voice was said as (``clips.cloned``), no
+    engine asked: the voice, the line, and whether the test's session held
+    a transaction (its write lock) meanwhile. Said as silence."""
+    from types import SimpleNamespace
+
+    from app.services.ai.domains.voice import clips
+    from app.services.ai.domains.voice.tts.realtime import wav
+
+    said: list[tuple[str, str, bool]] = []
+
+    class Said:
+        def __init__(self, voice_settings: Any) -> None:
+            self.voice = voice_settings.TTS_VOICE
+
+        async def synthesize(self, request: Any) -> Any:
+            said.append((self.voice, request.text, async_db_session.in_transaction()))
+            return SimpleNamespace(audio=wav(b"\0\0" * 2_400))
+
+    monkeypatch.setattr(clips, "TTSService", Said)
+    return said
+
+
+@pytest.fixture(autouse=True)
 def _no_production_storage(tmp_path: Path) -> Generator[None]:
     """Object storage (chat attachments) writes under ``STORAGE_ROOT``,
     which on the host is the repo's ``storage_data/``; a test that stores

@@ -176,6 +176,7 @@ if TYPE_CHECKING:
         VoicePreviewRequest,
         VoiceSettingsResponse,
         call_setup,
+        clips,
         design,
         get_current_voice_config,
         get_stt_models,
