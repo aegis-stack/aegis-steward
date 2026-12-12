@@ -246,6 +246,7 @@ if TYPE_CHECKING:
     from app.services.ai.models.provider_names import LOCAL_PROVIDERS, provider_label
     from app.services.ai.models.voice import (
         LiveEngine,
+        VoiceClip,
         VoiceProfile,
         VoicePronunciation,
     )
