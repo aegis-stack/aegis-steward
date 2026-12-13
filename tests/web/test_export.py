@@ -1,5 +1,5 @@
-"""Export everything (#623): the whole ledger as the archive ``finance
-export`` writes, built off the request and handed back as a download."""
+"""Export everything (#623): Steward's data as the archive ``data export``
+writes, built off the request and handed back as a download."""
 
 import gzip
 import json
@@ -31,10 +31,10 @@ def test_the_export_runs_as_a_job_and_downloads_the_archive(
     assert archive.status_code == 200
     assert "attachment" in archive.headers["content-disposition"]
     lines = gzip.decompress(archive.content).decode().splitlines()
-    assert json.loads(lines[0])["format"]
+    assert "document" in json.loads(lines[0])["tables"]
     tables = {json.loads(line)["table"] for line in lines[1:]}
     assert "finance_account" in tables
-    # A copy of the whole ledger is not left lying in storage.
+    # A copy of everything is not left lying on the volume.
     assert live_client.get(link.get("href") or "").status_code == 404
 
 

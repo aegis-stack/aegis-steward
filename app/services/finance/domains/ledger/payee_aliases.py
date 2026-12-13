@@ -194,7 +194,7 @@ async def recompute_payee_aliases(
     running it twice changes nothing, and a payee since cleared drops its
     key instead of leaving the ledger believing an answer the data no
     longer supports. Two things keep bringing the empty-table state back.
-    ``finance restore`` loads archives written before this table existed,
+    ``data restore`` loads archives written before this table existed,
     and every alias is DERIVED from ``transaction_payee_key``, so a
     change to that key's shape leaves every stored row stale with nothing
     to notice.

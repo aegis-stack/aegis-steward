@@ -221,21 +221,18 @@ async def _export(
     owner_user_id: int | None,
     on_label: SetLabel | None,
 ) -> dict[str, Any]:
-    """Everything, as the archive ``finance export`` writes (#623), parked
-    in storage for the download. Built here because a ledger's archive
-    takes long enough to stall a web process."""
-    from pathlib import Path
-    import tempfile
+    """Everything, as the archive ``data export`` writes (#623), left in
+    ``export_dir`` for the download. Built here because the archive takes
+    long enough to stall a web process."""
+    from app.services.system import portability
 
-    from app.core.storage import get_storage
-    from app.services.finance import portability
-
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / file_name
-        counts = await portability.export_finance(session, path)
-        archive = await asyncio.to_thread(path.read_bytes)
-    key = await get_storage().put(archive, content_type="application/gzip")
-    return {"storage_key": key, "file_name": file_name, "rows": sum(counts.values())}
+    name, counts, files = await portability.export_for_download(session)
+    return {
+        "download": name,
+        "file_name": file_name,
+        "rows": sum(counts.values()),
+        "files": files,
+    }
 
 
 Work = Callable[
@@ -248,7 +245,6 @@ class Run(NamedTuple):
     work: Work
     label: str  # what it says while doing it
     frame: str  # the template its finished job renders
-    reads_file: bool = True  # an export reads the ledger: it parks nothing
 
 
 RUNS: dict[str, Run] = {
@@ -260,9 +256,7 @@ RUNS: dict[str, Run] = {
     "investments": Run(
         _investments, "Importing", "partials/imports/summary_investments.html"
     ),
-    "export": Run(
-        _export, "Exporting", "partials/settings/exported.html", reads_file=False
-    ),
+    "export": Run(_export, "Exporting", "partials/settings/exported.html"),
 }
 
 _PREFIX = "finance-"
@@ -307,7 +301,8 @@ async def run_import(
     from app.core.storage import get_storage
 
     run = RUNS[kind]
-    data = await get_storage().get(storage_key) if run.reads_file else b""
+    # An export reads no upload: it is started with no key.
+    data = await get_storage().get(storage_key) if storage_key else b""
     if data is None:
         raise ValueError("The uploaded file is no longer there.")
     # First line the worker writes for this file. Paired with
@@ -344,7 +339,7 @@ def start_import_in_process(
             kind=kind,
         )
 
-    first = f"Uploading {file_name}..." if RUNS[kind].reads_file else "Starting..."
+    first = f"Uploading {file_name}..." if storage_key else "Starting..."
     return get_job_runner().start(job_name(kind, file_name), work, label=first)
 
 

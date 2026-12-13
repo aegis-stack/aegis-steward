@@ -762,12 +762,17 @@ def clip_speech(
 
 
 @pytest.fixture(autouse=True)
-def _no_production_storage(tmp_path: Path) -> Generator[None]:
+def _no_production_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Generator[None]:
     """Object storage (chat attachments) writes under ``STORAGE_ROOT``,
     which on the host is the repo's ``storage_data/``; a test that stores
-    bytes must not leave them there. Each test gets its own directory."""
+    bytes must not leave them there, nor anything else that lives under
+    the root (its cache). Each test gets its own directory."""
+    from app.core.config import settings
     from app.core.storage import FilesystemStorage, set_storage
 
+    monkeypatch.setattr(settings, "STORAGE_ROOT", str(tmp_path / "storage"))
     set_storage(FilesystemStorage(tmp_path / "storage"))
     yield
     set_storage(None)
