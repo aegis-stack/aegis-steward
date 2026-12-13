@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from tests.web.conftest import REGISTER, Ledger
-from tests.web.dom import none, one, oob, select, text, triggers
+from tests.web.dom import asked, none, one, oob, select, text, triggers
 from tests.web.test_row_actions import payee_cell, txn_id
 
 
@@ -61,9 +61,11 @@ class TestSelection:
             categorize.get("hx-include") == include
             and categorize.get("hx-target") == "#dialog-body"
         )
-        remove = one(bar, '[hx-post="/transactions/delete"]')
-        assert remove.get("hx-include") == include
-        assert remove.get("hx-swap") == "none" and remove.get("hx-confirm")
+        remove = one(bar, '[hx-get="/transactions/delete"]')
+        assert (
+            remove.get("hx-include") == include
+            and remove.get("hx-target") == "#dialog-body"
+        )
 
 
 class TestBulkDelete:
@@ -73,7 +75,13 @@ class TestBulkDelete:
     ) -> None:
         page = client.get(REGISTER).text
         ids = [txn_id(page, "Gas"), txn_id(page, "Mystery charge")]
-        response = client.post("/transactions/delete", data={"transaction_ids": ids})
+        title, button = asked(
+            client,
+            f"/transactions/delete?transaction_ids={ids[0]}&transaction_ids={ids[1]}",
+        )
+        assert title == "Remove 2 transactions?"
+        response = client.post(button.get("hx-post"))
+        assert "dialog:close" in triggers(response)
         primary, siblings = oob(response.text)
         assert primary == []
         deleted = [s for s in siblings if s.get("hx-swap-oob") == "delete"]

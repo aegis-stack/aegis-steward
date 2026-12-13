@@ -1,0 +1,5 @@
+{# The one question asked before an action nothing brings back
+   (``confirming.confirm_dialog``). Two confirm dialogs that differ only
+   in their wording are one dialog and a parameter. #}
+{% from "components/macros/layout.html" import confirm %}
+{{ confirm(title, body, url, label, method) }}

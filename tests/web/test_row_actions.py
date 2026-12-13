@@ -13,7 +13,7 @@ import pytest
 
 from app.services.finance.service import FinanceService
 from tests.web.conftest import REGISTER, Ledger
-from tests.web.dom import none, one, oob, select, text, triggers
+from tests.web.dom import asked, none, one, oob, select, text, triggers
 
 
 def category_id(page: str, name: str) -> str:
@@ -118,10 +118,8 @@ class TestRowMarkup:
         row = one(page, f"#txn-{gas}")
         tag = one(row, f'[hx-get="/transactions/tag?transaction_ids={gas}"]')
         assert tag.get("hx-target") == "#dialog-body"
-        delete = one(row, f'[hx-delete="/transactions/{gas}"]')
-        assert delete.get("hx-target") == "closest tr"
-        assert delete.get("hx-swap") == "outerHTML"
-        assert delete.get("hx-confirm")
+        remove = one(row, f'[hx-get="/transactions/delete?transaction_ids={gas}"]')
+        assert remove.get("hx-target") == "#dialog-body"
 
 
 class TestCategorize:
@@ -245,13 +243,18 @@ class TestTags:
 
 class TestDelete:
     @pytest.mark.queryspy(threshold=3)  # each request redraws rows
-    def test_removes_the_row_and_updates_the_count(
+    def test_asks_then_removes_the_row_and_updates_the_count(
         self, client: TestClient, ledger: Ledger
     ) -> None:
         page = client.get(f"/accounts/{ledger.card}").text
         mystery = txn_id(page, "Mystery charge")
-        response = client.delete(f"/transactions/{mystery}")
+        title, button = asked(
+            client, one(page, f'#txn-{mystery} [hx-get^="/transactions/delete"]')
+        )
+        assert title == "Remove this transaction?"
+        response = client.post(button.get("hx-post"))
         assert response.status_code == 200
+        assert "dialog:close" in triggers(response)
         primary, siblings = oob(response.text)
         assert primary == []
         assert text(one(response.text, "#uncategorized-count")) == "1 uncategorized"
@@ -262,7 +265,9 @@ class TestDelete:
     def test_unknown_transaction_is_404(
         self, client: TestClient, ledger: Ledger
     ) -> None:
-        assert client.delete("/transactions/999999").status_code == 404
+        unknown = "/transactions/delete?transaction_ids=999999"
+        assert client.get(unknown).status_code == 404
+        assert client.post(unknown).status_code == 404
 
 
 class TestOobCounter:

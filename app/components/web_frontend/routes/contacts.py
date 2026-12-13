@@ -17,6 +17,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from starlette.responses import Response
 
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.documents import file_upload
 from app.components.web_frontend.nav import contacts_tabs, section
 from app.components.web_frontend.rendering import (
@@ -275,13 +276,28 @@ async def save_party(
     return dialog_done(where_from(request, SECTION.path), f"Saved {saved}")
 
 
-@router.delete("/{party_id:int}", include_in_schema=False)
-async def remove_party(request: Request, party_id: int) -> Response:
-    """Soft delete: matters and documents point here."""
+@router.get("/{party_id:int}/remove", include_in_schema=False)
+async def remove_question(request: Request, party_id: int) -> Response:
     async with get_async_session() as db:
-        await PartyService(db).remove(party_id)
+        party = or_404(await PartyService(db).get(party_id))
+    return confirm_dialog(
+        request,
+        title=f"Remove {party.name}?",
+        body="Anything pointing at them keeps its meaning.",
+        url=f"{SECTION.path}/{party_id}",
+    )
+
+
+@router.delete("/{party_id:int}", include_in_schema=False)
+async def remove_party(party_id: int) -> Response:
+    """Soft delete, asked first: matters and documents point here. Back
+    to the list: the page it was asked from is theirs, gone with them."""
+    async with get_async_session() as db:
+        parties = PartyService(db)
+        name = or_404(await parties.get(party_id)).name
+        await parties.remove(party_id)
         await db.commit()
-    return dialog_done(where_from(request, SECTION.path), "Removed")
+    return dialog_done(SECTION.path, f"Removed {name}")
 
 
 @router.get("/{party_id:int}/documents/new", include_in_schema=False)

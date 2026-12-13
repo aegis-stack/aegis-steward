@@ -20,6 +20,7 @@ from app.components.backend.api.finance.goals import (
     preview_goal_target,
     update_goal,
 )
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.filters import (
     as_options,
     bps_to_input,
@@ -38,7 +39,6 @@ from app.components.web_frontend.routes.finance.budget_display import (
     eta_caption,
     move_dialog,
     owned_account,
-    remove_dialog,
     removed,
     with_strip,
 )
@@ -367,7 +367,7 @@ async def remove_goal_form(
     owner_user_id: int | None = Depends(get_owner_user_id),
 ) -> Response:
     account = await _goal(service, account_id, owner_user_id)
-    return remove_dialog(
+    return confirm_dialog(
         request,
         title=f"Remove {account.name}?",
         body="A virtual goal is deleted; a linked account only stops being a goal.",

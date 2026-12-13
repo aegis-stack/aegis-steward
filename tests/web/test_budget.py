@@ -26,6 +26,7 @@ from tests.components.frontend._payloads import budget_line_model
 from tests.services._finance_factories import seed_limit
 from tests.web.conftest import Budget, Ledger
 from tests.web.dom import (
+    asked,
     id_of,
     location,
     none,
@@ -370,9 +371,8 @@ class TestLines:
         row = one(client.get("/budget").text, f"#line-{budget.line}")
         opener = one(row, f'[hx-get="/budget/lines/{budget.line}/remove"]')
         assert opener.get("hx-target") == "#dialog-body"
-        none(row, "[hx-confirm]")
-        confirm = hx.get(f"/budget/lines/{budget.line}/remove").text
-        one(confirm, f'[hx-delete="/budget/lines/{budget.line}"]')
+        _, button = asked(hx, opener)
+        assert button.get("hx-delete") == f"/budget/lines/{budget.line}"
 
         response = client.delete(f"/budget/lines/{budget.line}")
 
@@ -655,8 +655,8 @@ class TestGoals:
     def test_remove(self, client: TestClient, hx: TestClient, budget: Budget) -> None:
         """The confirm swaps nothing in, and the answer was empty: the card
         stayed on the page until the next load."""
-        confirm = hx.get(f"/budget/goals/{budget.goal}/remove").text
-        one(confirm, f'[hx-delete="/budget/goals/{budget.goal}"]')
+        _, button = asked(hx, f"/budget/goals/{budget.goal}/remove")
+        assert button.get("hx-delete") == f"/budget/goals/{budget.goal}"
         response = client.delete(f"/budget/goals/{budget.goal}")
         _primary, siblings = oob(response.text)
         assert {s.get("id"): s.get("hx-swap-oob") for s in siblings} == {
@@ -741,8 +741,8 @@ class TestEnvelopes:
         assert "+$20.00/mo" in text(
             one(saved.text, f"#envelope-{envelope_id}[hx-swap-oob]")
         )
-        confirm = hx.get(f"/budget/envelopes/{envelope_id}/remove").text
-        one(confirm, f'[hx-delete="/budget/envelopes/{envelope_id}"]')
+        _, button = asked(hx, f"/budget/envelopes/{envelope_id}/remove")
+        assert button.get("hx-delete") == f"/budget/envelopes/{envelope_id}"
         response = client.delete(f"/budget/envelopes/{envelope_id}")
         _primary, siblings = oob(response.text)
         assert {s.get("id"): s.get("hx-swap-oob") for s in siblings} == {

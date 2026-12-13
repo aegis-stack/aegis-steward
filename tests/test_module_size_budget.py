@@ -54,7 +54,7 @@ BUDGET: dict[str, int] = {
     "i18n/locales/zh_hant.py": 1266,
     # The template's file, at the template's own recorded size.
     "components/frontend/controls/data_table/table.py": 750,
-    "components/web_frontend/routes/finance/transactions.py": 790,
+    "components/web_frontend/routes/finance/transactions.py": 788,
     "services/finance/adapters/importers/imports.py": 735,
     "cli/finance.py": 652,
     "components/web_frontend/routes/finance/settings.py": 572,
@@ -65,7 +65,7 @@ BUDGET: dict[str, int] = {
     # The template catch-up to aegis-stack 44a3670 (2026-10-09): the
     # template's own growth in shared modules, recorded rather than split
     # so the next update merges cleanly.
-    "components/web_frontend/rendering.py": 658,  # template: status_cell sub, chips, guest sign-in
+    "components/web_frontend/rendering.py": 646,  # template: status_cell sub, chips, guest sign-in
     "core/config.py": 834,  # #481 upload caps, #482 encryption-key guard, #486 code mode limits, #479 hosts + auth-off guard, #488 Traefik API, deploy DOMAIN, #508 push key, #519 off-site backup, template: mail settings, db activity retention
 }
 

@@ -15,6 +15,7 @@ from app.components.backend.api.finance.planning import (
     envelope_response,
     update_envelope,
 )
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.filters import (
     as_options,
     cents_to_input,
@@ -32,7 +33,6 @@ from app.components.web_frontend.routes.finance.budget_display import (
     budget_dialog,
     move_dialog,
     owned_account,
-    remove_dialog,
     removed,
     with_strip,
 )
@@ -159,7 +159,7 @@ async def remove_envelope_form(
     owner_user_id: int | None = Depends(get_owner_user_id),
 ) -> Response:
     account = await _envelope(service, account_id, owner_user_id)
-    return remove_dialog(
+    return confirm_dialog(
         request,
         title=f"Remove {account.name}?",
         body="Its history goes with it.",

@@ -106,7 +106,7 @@
       {{ menu_item("Mark not reviewed" if row.is_reviewed else "Mark reviewed", 'hx-post="/transactions/reviewed" hx-swap="none" hx-vals=\'' ~ review_vals ~ '\'') }}
       {{ menu_item("History", hx_dialog('/transactions/' ~ row.id ~ '/history')) }}
       {{ menu_item("Attach receipt", hx_dialog('/transactions/' ~ row.id ~ '/receipt' ~ ('?show_account=true' if show_account else ''))) }}
-      {{ menu_item("Remove", 'hx-delete="/transactions/' ~ row.id ~ '" hx-target="closest tr" hx-swap="outerHTML" hx-confirm="Remove this transaction? A re-import will not bring it back."', danger=True) }}
+      {{ menu_item("Remove", hx_dialog("/transactions/delete" ~ for_row), danger=True) }}
     {% endcall %}
   </td>
 </tr>

@@ -1,7 +1,8 @@
 """Sign-ins: how you get into someone else's account.
 
-Inside the party dialog rather than a page of its own, because a login
-is not a thing you navigate to - you are already looking at whose it is.
+A card on the contact's page rather than a page of its own, because a
+login is not a thing you navigate to - you are already looking at whose
+it is.
 Every verb answers with the whole list (pattern 2): adding, editing and
 revealing all change what the list says.
 
@@ -18,8 +19,14 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlmodel.ext.asyncio.session import AsyncSession
 from starlette.responses import Response
 
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.nav import section
-from app.components.web_frontend.rendering import dialog, or_404
+from app.components.web_frontend.rendering import (
+    close_dialog,
+    dialog,
+    or_404,
+    with_toast,
+)
 from app.core.db import get_async_session
 from app.services.finance.deps import get_owner_user_id
 from app.services.matters.facts import place_book
@@ -32,24 +39,25 @@ router = APIRouter(prefix=SECTION.path)
 SIGN_IN = "/signins/{sign_in_id:int}"
 
 
-async def signins_for(db: AsyncSession, party_id: int) -> list[dict[str, Any]]:
-    book = await place_book(db)
+async def signins_for(
+    db: AsyncSession, party_id: int, book: dict[int, dict[str, str]]
+) -> list[dict[str, Any]]:
     return [drawn(one, book) for one in await SignInService(db).for_party(party_id)]
 
 
-async def signins_at(db: AsyncSession, party_id: int) -> list[dict[str, Any]]:
+async def signins_at(
+    db: AsyncSession, party_id: int, book: dict[int, dict[str, str]]
+) -> list[dict[str, Any]]:
     """Who signs in HERE: the other end of the same rows.
 
     An organization's page said "No sign-ins yet" while a sign-in
     pointed straight at it, because the list only ever read one side of
     the link.
     """
-    names = await PartyService(db).names()
-    book = await place_book(db)
     return [
         {
             **drawn(one, book),
-            "whose": names.get(one.party_id, ""),
+            "whose": book.get(one.party_id, {}).get("name", ""),
             "whose_id": one.party_id,
         }
         for one in await SignInService(db).at_site(party_id)
@@ -64,6 +72,7 @@ async def _block(
     form: dict[str, Any] | None = None,
     errors: list[str] | None = None,
     status_code: int = 200,
+    oob: bool = False,
 ) -> Response:
     book = await place_book(db)
     party = await PartyService(db).get(party_id)
@@ -75,8 +84,8 @@ async def _block(
         # A place is signed IN TO; a person signs in. The block says the
         # one that is true of this party, and its empty line matches.
         place=party is not None and party.kind == "organization",
-        signins=await signins_for(db, party_id),
-        visitors=await signins_at(db, party_id),
+        signins=await signins_for(db, party_id, book),
+        visitors=await signins_at(db, party_id, book),
         # Somewhere with a website is somewhere you can be sent; the
         # rest of the address book is not a place to log in to.
         places=[
@@ -87,6 +96,7 @@ async def _block(
         revealed=revealed or {},
         form=form,
         errors=errors or [],
+        oob=oob,
     )
 
 
@@ -233,13 +243,26 @@ async def reveal(request: Request, sign_in_id: int) -> Response:
         )
 
 
+@router.get(SIGN_IN + "/remove", include_in_schema=False)
+async def forget_question(request: Request, sign_in_id: int) -> Response:
+    async with get_async_session() as db:
+        sign_in = or_404(await SignInService(db).get(sign_in_id))
+    return confirm_dialog(
+        request,
+        title=f"Remove {sign_in.label}?",
+        body="Its username and saved password go with it.",
+        url=f"{SECTION.path}/signins/{sign_in_id}",
+    )
+
+
 @router.delete(SIGN_IN, include_in_schema=False)
 async def forget(request: Request, sign_in_id: int) -> Response:
+    """Asked first; the block comes back out of band and the dialog closes."""
     async with get_async_session() as db:
         service = SignInService(db)
-        sign_in = await service.get(sign_in_id)
-        or_404(sign_in)
-        party_id = sign_in.party_id
+        sign_in = or_404(await service.get(sign_in_id))
+        party_id, label = sign_in.party_id, sign_in.label
         await service.forget(sign_in_id)
         await db.commit()
-        return await _block(request, db, party_id)
+        block = await _block(request, db, party_id, oob=True)
+    return close_dialog(with_toast(block, f"Removed {label}"))

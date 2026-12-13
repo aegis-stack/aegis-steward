@@ -24,9 +24,9 @@ from app.components.backend.api.finance.imports import (
     take_back,
     undoable_batch,
 )
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.nav import section
 from app.components.web_frontend.rendering import (
-    dialog,
     dialog_done,
     templates,
     where_from,
@@ -285,11 +285,14 @@ async def undo_confirm(
     owner_user_id: int | None = Depends(get_owner_user_id),
 ) -> Response:
     batch = await undoable_batch(batch_id, service=service, owner_user_id=owner_user_id)
-    return dialog(
+    return confirm_dialog(
         request,
-        "partials/imports/undo.html",
-        title=run_title(batch),
+        title=f"Undo {run_title(batch)}?",
+        body="What it added is removed and what it changed goes back. "
+        "A row you have edited since stays.",
         url=undo_path(batch_id),
+        label="Undo this import",
+        method="post",
     )
 
 

@@ -122,7 +122,7 @@
     {{ action("Tag", hx_dialog("/transactions/tag", checked ~ account)) }}
     {{ action("Make recurring", hx_dialog("/transactions/declare", checked)) }}
     {{ action("Mark reviewed", 'hx-post="/transactions/reviewed" hx-swap="none" ' ~ checked ~ account) }}
-    {{ action("Remove", 'hx-post="/transactions/delete" ' ~ checked ~ ' hx-swap="none" hx-confirm="Remove the selected transactions? A re-import will not bring them back."', tone="danger") }}
+    {{ action("Remove", hx_dialog("/transactions/delete", checked), tone="danger") }}
   </div>
   {# The selection wrapper already bleeds, so the table must not bleed
      again - see ``flush``. #}

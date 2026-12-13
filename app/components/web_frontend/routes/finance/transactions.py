@@ -33,6 +33,7 @@ from app.components.backend.api.finance.register import (
     split_transaction,
     unsplit_transaction,
 )
+from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.filters import cents_to_input, money_to_cents
 from app.components.web_frontend.rendering import close_dialog, templates, with_toast
 from app.components.web_frontend.routes.finance.register import (
@@ -543,47 +544,45 @@ def _followup(summary: Any) -> int | None:
     return summary.dominant_category_id or summary.default_category_id
 
 
+@router.get("/delete", include_in_schema=False)
+async def delete_question(
+    request: Request,
+    transaction_ids: list[int] = Query(default=[]),
+    service: FinanceService = Depends(get_finance_service),
+    owner_user_id: int | None = Depends(get_owner_user_id),
+) -> Response:
+    """One row's Remove and the selection's ask the same question."""
+    txns = await _txns(service, transaction_ids, owner_user_id)
+    n = len(txns)
+    return confirm_dialog(
+        request,
+        title=f"Remove {n} transactions?" if n > 1 else "Remove this transaction?",
+        body=f"A re-import will not bring {'them' if n > 1 else 'it'} back.",
+        url=f"{request.url.path}?{request.url.query}",  # the POST, same ids
+        method="post",
+    )
+
+
 @router.post("/delete", include_in_schema=False)
 async def delete_selected(
     request: Request,
-    transaction_ids: Annotated[list[int], Form()] = [],
+    transaction_ids: list[int] = Query(default=[]),
     service: FinanceService = Depends(get_finance_service),
     owner_user_id: int | None = Depends(get_owner_user_id),
 ) -> Response:
+    """Asked first: the rows leave the register out of band, the count follows."""
     txns = await _txns(service, transaction_ids, owner_user_id)
-    return await _delete(
-        request, service, owner_user_id, [t.id for t in txns if t.id is not None]
-    )
-
-
-@router.delete("/{transaction_id}", include_in_schema=False)
-async def delete(
-    request: Request,
-    transaction_id: int,
-    service: FinanceService = Depends(get_finance_service),
-    owner_user_id: int | None = Depends(get_owner_user_id),
-) -> Response:
-    await _txns(service, [transaction_id], owner_user_id)
-    return await _delete(request, service, owner_user_id, [transaction_id])
-
-
-async def _delete(
-    request: Request, service: FinanceService, owner_user_id: int | None, ids: list[int]
-) -> Response:
-    """Soft-delete: the rows leave the register (deleted out of band) and
-    the uncategorised count follows."""
+    ids = [t.id for t in txns if t.id is not None]
     await service.soft_delete_transactions(ids, owner_user_id=owner_user_id)
     await service.db.commit()
+    total = await uncategorized_total(service, owner_user_id)
     response = templates.TemplateResponse(
         request=request,
         name="partials/transactions/deleted.html",
-        context={
-            "deleted_ids": ids,
-            "uncategorized_total": await uncategorized_total(service, owner_user_id),
-        },
+        context={"deleted_ids": ids, "uncategorized_total": total},
     )
     plural = "s" if len(ids) != 1 else ""
-    return with_toast(response, f"Removed {len(ids)} transaction{plural}")
+    return close_dialog(with_toast(response, f"Removed {len(ids)} transaction{plural}"))
 
 
 # --- splits -----------------------------------------------------------------

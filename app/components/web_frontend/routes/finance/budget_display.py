@@ -140,13 +140,6 @@ def move_dialog(
     )
 
 
-def remove_dialog(request: Request, *, title: str, body: str, url: str) -> Response:
-    """The question every budget removal asks first."""
-    return budget_dialog(
-        request, "partials/budget/remove.html", title=title, body=body, url=url
-    )
-
-
 async def removed(
     request: Request,
     service: FinanceService,
@@ -154,9 +147,7 @@ async def removed(
     element_id: str,
     toast: str,
 ) -> Response:
-    """The answer to a confirmed removal: the element leaves the page, the
-    strip moves, the dialog closes, and the toast says what went. The
-    confirm swaps nothing in, so the element has to go out of band."""
+    """``confirming.gone``, with the budget's strip moved too."""
     response = await with_strip(
         request,
         service,

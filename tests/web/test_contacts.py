@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app.services.matters.words import WORDS
-from tests.web.dom import card, location, none, one, select, text
+from tests.web.dom import asked, card, location, none, one, select, text, triggers
 
 
 class TestThePeoplePage:
@@ -302,6 +302,41 @@ class TestANameIsADoor:
             one(block, f'a[data-contact="{person}"]').get("href")
             == f"/contacts/{person}"
         )
+
+
+# Each test reads the page, then its question, then acts: the reads repeat.
+@pytest.mark.queryspy(allow_n_plus_one=True)
+class TestRemovingAsksInTheDialog:
+    """Removing a contact or a sign-in asks in the app's own modal, never
+    the browser's: the name as the question, a button that says Remove."""
+
+    def test_a_contact(self, client: TestClient) -> None:
+        party_id = _contact(client, "Remy Testcase", "person")
+        form = client.get(f"/contacts/{party_id}/edit").text
+        title, button = asked(
+            client, one(form, f'[hx-get="/contacts/{party_id}/remove"]')
+        )
+        assert title == "Remove Remy Testcase?"
+        # Asked from their own page, which is gone with them: back to the list.
+        response = client.delete(
+            button.get("hx-delete"), headers={"HX-Current-URL": f"/contacts/{party_id}"}
+        )
+        assert location(response) == "/contacts"
+        assert "dialog:close" in triggers(response)
+
+    def test_a_sign_in(self, client: TestClient) -> None:
+        person = _contact(client, "Sign Testcase", "person")
+        client.post(
+            f"/contacts/{person}/signins/new",
+            data={"label": "Old portal", "username": "s", "secret": ""},
+        )
+        block = client.get(f"/contacts/{person}/signins").text
+        title, button = asked(client, one(block, '[hx-get$="/remove"]'))
+        assert title == "Remove Old portal?"
+        response = client.delete(button.get("hx-delete"))
+        assert one(response.text, "#sign-ins").get("hx-swap-oob") == "true"
+        none(response.text, "[data-label]")
+        assert "dialog:close" in triggers(response)
 
 
 class TestLookingItUpByHand:
