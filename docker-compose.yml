@@ -75,7 +75,10 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 40s
+      # A grace, not a wait: it goes healthy at its first good check. A
+      # 1-CPU server booting it beside a restarted worker and scheduler
+      # took past 100s (2026-12-13), and a rolling deploy kills it then.
+      start_period: 300s
     restart: unless-stopped
     # No swap past the limit, on every service with one: at the ceiling the
     # kernel then kills the process and restart brings it back in seconds.
