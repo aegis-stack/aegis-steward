@@ -599,8 +599,8 @@
     {
       "kind": "repeated_statement",
       "label": "SELECT ... FROM finance_account",
-      "file": "app/services/finance/portability.py",
-      "function": "export_finance"
+      "file": "app/services/system/portability.py",
+      "function": "export_archive"
     },
     {
       "kind": "repeated_statement",
@@ -1007,7 +1007,7 @@
     {
       "kind": "repeated_statement",
       "label": "SELECT ... FROM finance_category WHERE finance_category.name = :name_1",
-      "file": "tests/services/test_finance_portability.py",
+      "file": "tests/services/test_portability.py",
       "function": "test_a_round_trip_brings_the_whole_ledger_back"
     },
     {

@@ -1,23 +1,21 @@
-"""Settings > Export everything (#623): the whole ledger, in the archive
-``finance export`` writes and ``finance restore`` reads.
+"""Settings > Export everything (#623): Steward's data, in the archive
+``data export`` writes and ``data restore`` reads.
 
-Built as a job (``imports_job``'s ``export`` run) because a real ledger's
-archive takes long enough to stall a web process; the finished frame links
-the file it parked in storage, which is handed out once and then deleted.
+Built as a job (``imports_job``'s ``export`` run) because the archive takes
+long enough to stall a web process; the finished frame links the file it
+left on the shared volume, which is handed out once and then deleted.
 Admin-only: it is everything.
 """
 
 from __future__ import annotations
 
-import io
-
 from fastapi import APIRouter, Depends, HTTPException, Request
-from starlette.responses import Response
+from starlette.background import BackgroundTask
+from starlette.responses import FileResponse, Response
 
 from app.components.web_frontend.rendering import templates
 from app.components.web_frontend.routes.finance.settings import SECTION
 from app.core.time import utcnow
-from app.core.uploads import stored_file
 from app.services.auth.deps import require_admin
 from app.services.finance.service import imports_job
 
@@ -40,7 +38,7 @@ def export_name() -> str:
 
 @router.post("", include_in_schema=False)
 async def start(request: Request) -> Response:
-    # The whole ledger, every owner's: there is no one owner to scope to.
+    # Everything, every owner's: there is no one owner to scope to.
     job_id = await imports_job.start_import(
         "", file_name=export_name(), account_id=None, owner_user_id=None, kind="export"
     )
@@ -51,20 +49,17 @@ async def start(request: Request) -> Response:
     )
 
 
-@router.get("/{key:path}", include_in_schema=False)
-async def download(key: str) -> Response:
-    from app.core.storage import get_storage
-    from app.services.finance import portability
+@router.get("/{name}", include_in_schema=False)
+async def download(name: str) -> Response:
+    from app.services.system import portability
 
-    storage = get_storage()
-    try:
-        archive = await storage.get(key)
-        # Storage also holds receipts and uploads: hand out only an export.
-        portability.read_header(io.BytesIO(archive or b""))
-    except ValueError:  # not a key, or not an export
-        raise HTTPException(status_code=404) from None
-    # Every export is a new copy of the ledger: none is kept once it left.
-    await storage.delete(key)
-    return stored_file(
-        archive or b"", export_name(), claimed="application/gzip", download=True
+    path = portability.finished_export(name)
+    if path is None:
+        raise HTTPException(status_code=404)
+    # Every export is a new copy of everything: none is kept once it left.
+    return FileResponse(
+        path,
+        media_type="application/gzip",
+        filename=export_name(),
+        background=BackgroundTask(path.unlink, missing_ok=True),
     )

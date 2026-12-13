@@ -92,7 +92,7 @@ Every change Illiana proposes, from categorizing a charge to filing a document o
 - **Encrypted at rest:** provider tokens, account numbers and saved sign-ins are encrypted with AES-256-GCM. Outside development, Steward won't start without an encryption key.
 - **Locked by default:** password sign-in, rate limits and lockout, no public registration. Every page sits behind sign-in.
 - **What leaves the server:** what you connect, which is your AI provider, your finance providers and your mail server. Besides those, Steward fetches merchant icons from Google's favicon service and refreshes its AI model price list. No analytics, no error tracking, no update checks.
-- **Take it with you:** Export everything, on Settings, Activity, writes the whole ledger (accounts, rules, budgets, history) to one archive, and `finance restore` brings it back on another server.
+- **Take it with you:** Export everything, on Settings, Activity, writes your data (the ledger, documents, mail, matters and insurance, with their files) to one archive, and `data restore` brings it back on another server.
 - **Backups:** a nightly backup on the server, plus an optional encrypted off-site copy to S3 or DigitalOcean Spaces.
 
 <p align="center">

@@ -481,7 +481,7 @@ class TestRebuildingTheMemoryFromWhatIsAlreadyNamed:
     raised the ticket. This rebuilds it from the namings that already
     exist.
 
-    Not a one-off. ``finance restore`` loads archives written before this
+    Not a one-off. ``data restore`` loads archives written before this
     table existed, and every alias is DERIVED from
     ``transaction_payee_key``, so a change to that key leaves every
     stored row stale with nothing to notice. It sits beside
