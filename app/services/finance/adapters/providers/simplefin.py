@@ -160,4 +160,14 @@ class SimpleFINClient:
             "SimpleFIN no longer accepts this connection's access: it was "
             "disabled there. Connect again with a new setup token.",
         )
-        return response.json()
+        try:
+            return response.json()
+        except ValueError as exc:
+            # The parser's own words named no bank, so the banner blamed
+            # every bank on the connection.
+            logger.warning("SimpleFIN answered without data: %r", response.text[:500])
+            raise SimpleFINError(
+                "not_data",
+                "SimpleFIN answered without your accounts' data. It is tried "
+                "again with the next sync.",
+            ) from exc

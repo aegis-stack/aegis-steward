@@ -4,9 +4,9 @@
 {% from "components/macros/form.html" import picker, control %}
 {% from "components/macros/feedback.html" import error_banner %}
 {% from "components/macros/layout.html" import dialog_title %}
+{% from "components/macros/register_row.html" import selection_fields %}
 {% set hidden %}
-{% for id in transaction_ids %}<input type="hidden" name="transaction_ids" value="{{ id }}">{% endfor %}
-{% if show_account %}<input type="hidden" name="show_account" value="true">{% endif %}
+{{ selection_fields(transaction_ids, show_account) }}
 {# Why, at the moment you decide it. A Target charge filed under Kids
    with "school supplies" on it explains itself six months later; the
    same charge with a bare category does not. Blank leaves whatever note

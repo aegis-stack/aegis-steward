@@ -604,3 +604,27 @@ class TestBothDoorsPropose:
             and c.payload["document_id"] == doc.id
         ]
         assert len(cards) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_read_pdf_has_pictures_of_its_pages_and_a_mail_has_none(svc) -> None:
+    """An approval card draws the page it cites only where there is one: a
+    mail is filed as its text, with no page image to fetch."""
+    from app.services.documents.queries import pictured
+
+    pdf = await svc.ingest(
+        pdf_bytes(["A statement"]),
+        title="Statement",
+        media_type="application/pdf",
+        owner_user_id=1,
+    )
+    mail = await svc.ingest(
+        b"From: American Express",
+        title="Mail",
+        media_type="text/plain",
+        owner_user_id=1,
+    )
+    for doc in (pdf, mail):
+        await extract_document(svc.db, doc.id, owner_user_id=1, vision=None)
+
+    assert await pictured(svc.db, [pdf.id, mail.id]) == {pdf.id}

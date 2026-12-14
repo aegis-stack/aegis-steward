@@ -302,6 +302,17 @@ class TestACardShowsWhatItCites:
         )
         async_db_session.add(document)
         await async_db_session.flush()
+        # Read whole, as extraction reads it: every page drawn and stored.
+        async_db_session.add(
+            DocumentPage(
+                document_id=document.id,
+                page_number=1,
+                status="read",
+                method="text",
+                text="New York State and Local Retirement System",
+                image_key="testcase/nyslrs-1.png",
+            )
+        )
         async_db_session.add(
             DocumentPage(
                 document_id=document.id,

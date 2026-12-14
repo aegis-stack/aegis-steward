@@ -40,7 +40,7 @@ from app.components.web_frontend.routes.finance.register import (
     rows_context,
     uncategorized_total,
 )
-from app.components.web_frontend.routes.partials.changes import waiting_cards
+from app.components.web_frontend.routes.partials.changes_queue import waiting_cards
 from app.services import change_queue
 from app.services.finance.deps import get_finance_service, get_owner_user_id
 from app.services.finance.schemas import PayeeGroupAssign, SuggestCategoriesRequest

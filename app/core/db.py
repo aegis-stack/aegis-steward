@@ -192,7 +192,6 @@ def _async_sqlite_take_over_transactions(
 READ_ONLY = db_activity.READ_ONLY
 
 
-@event.listens_for(async_engine.sync_engine, "begin")
 def emit_begin(conn: Any) -> None:
     """BEGIN IMMEDIATE: take the write lock up front, where waiting works.
 
@@ -230,9 +229,10 @@ def emit_begin(conn: Any) -> None:
     conn.exec_driver_sql("BEGIN" if read_only else "BEGIN IMMEDIATE")
 
 
-# Long-held transactions and lock failures, for the Database pages.
+# Long-held transactions and lock failures, for the Database pages. The
+# async engine's BEGIN runs inside the watch, which times its wait.
 db_activity.watch(engine)
-db_activity.watch(async_engine.sync_engine)
+db_activity.watch(async_engine.sync_engine, begin=emit_begin)
 
 
 @event.listens_for(Mapper, "before_configured", once=True)

@@ -3,6 +3,6 @@
 <section id="export-done" class="space-y-4">
   <p class="text-sm text-aegis-text">{{ "{:,}".format(result.rows) }} rows and {{ "{:,}".format(result.files) }} files, ready.</p>
   <p class="text-xs text-aegis-muted">Restore it on any Steward with <code>data restore</code>. The link works once.</p>
-  <a href="{{ export_path(result.download) }}" data-export-download
+  <a href="{{ export_path(result.download) }}" download data-export-download
      class="{{ button_classes() }}">Download {{ result.file_name }}</a>
 </section>

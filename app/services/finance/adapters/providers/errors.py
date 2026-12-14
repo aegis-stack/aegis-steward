@@ -17,7 +17,11 @@ class ProviderError(RuntimeError):
 
 
 def failure_text(exc: BaseException) -> str:
-    """A failure in words for a person: a provider's own reason, else the
-    exception's text, else its name. Never blank, which a timeout's text
-    is (#532)."""
-    return (getattr(exc, "message", None) or str(exc) or type(exc).__name__)[:500]
+    """A failure in words for a person: a provider's own reason, else what
+    kind of error stopped it. Never Python's own text, which a bank card
+    showed as "Expecting value: line 1 column 1"; never blank, which a
+    timeout's text is (#532). The whole error is in the log."""
+    reason = getattr(exc, "message", None)
+    if reason:
+        return str(reason)[:500]
+    return f"The sync stopped on an error ({type(exc).__name__}). It is tried again with the next sync."

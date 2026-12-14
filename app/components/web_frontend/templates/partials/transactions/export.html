@@ -1,0 +1,34 @@
+{# Dialog body: what the register's export will hold, before it is taken
+   (issue 332). A tick or a format re-reads only the preview, so the
+   choices stand; the download is a link the server builds, marked
+   ``download`` so the bar along the top never starts for it. #}
+{% from "components/macros/form.html" import action, check_option, hidden_fields, range_chips %}
+{% from "components/macros/layout.html" import copy_button, dialog_title, highlighted %}
+{{ dialog_title("Export", "Pick what leaves and how. The preview is what the download holds.") }}
+<form {{ hx_filter(url, "#export-preview") }} hx-trigger="change" class="space-y-4">
+  {{ hidden_fields(scope + [("section_sent", 1)]) }}
+  <fieldset class="space-y-0.5" aria-label="Sections">
+    {% for key, label, count in sections %}
+    {{ check_option("section", key, label, key in chosen, count, attrs='data-export-section="' ~ key ~ '"') }}
+    {% endfor %}
+  </fieldset>
+  {{ range_chips(formats.items(), format, field="format", aria="Format") }}
+</form>
+
+<section id="export-preview" class="mt-4 space-y-3">
+  {% if contents %}
+  <ul class="max-h-28 overflow-y-auto text-xs text-aegis-muted space-y-0.5">
+    {% for file in contents %}<li data-file class="font-mono truncate">{{ file }}</li>{% endfor %}
+  </ul>
+  {% if preview %}
+  <div data-preview class="max-h-64 overflow-auto">{{ highlighted(preview, lang="json" if format == "json" else None) }}</div>
+  {% if more %}<p class="text-xxs text-aegis-muted">and {{ "{:,}".format(more) }} more rows</p>{% endif %}
+  {% endif %}
+  <div class="flex items-center justify-end gap-2">
+    {% if copy_url %}{{ copy_button(None, url=copy_url) }}{% endif %}
+    {{ action("Download", "download data-export-download", tone="primary", href=download) }}
+  </div>
+  {% else %}
+  <p class="text-xs text-aegis-muted">Pick at least one section.</p>
+  {% endif %}
+</section>

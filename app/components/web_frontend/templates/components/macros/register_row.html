@@ -7,10 +7,16 @@
    why the register had its own <table> until now. The macro is the seam:
    the kit owns the chrome, the caller owns the row.
 #}
-{% from "components/macros/form.html" import select, control %}
+{% from "components/macros/form.html" import control, hidden_fields, select %}
 {% from "components/macros/layout.html" import dropdown, menu_item, mark %}
 {% from "components/macros/table.html" import new_mark %}
 {% from "components/macros/icons.html" import icon %}
+
+{# The row's small bordered labels (pending, a suggestion, a tag): one
+   shape; each brings its own colours. #}
+{% macro pill() -%}
+px-1.5 py-0.5 rounded text-xxs border
+{%- endmacro %}
 
 {% macro register_row(row, categories=(), show_account=False, row_oob=False) %}
 {% if row_oob %}<template id="txn-{{ row.id }}-oob">{% endif %}
@@ -21,7 +27,7 @@
   <td data-cell="payee" data-role="primary" class="px-5 py-2 text-aegis-text">
     <span class="inline-flex items-center gap-2">{{ mark(row, row.payee) }}<span>{{ row.payee }}</span>
       {#- Still a pre-auth (issue 323), and what you have looked at (issue 322). -#}
-      {%- if row.pending %}<span data-pending title="Pending: counted in spending until it posts or drops" class="px-1.5 py-0.5 rounded text-xxs border border-aegis-border text-aegis-muted">Pending</span>{% endif %}
+      {%- if row.pending %}<span data-pending title="Pending: counted in spending until it posts or drops" class="{{ pill() }} border-aegis-border text-aegis-muted">Pending</span>{% endif %}
       {%- if row.is_reviewed %}<span data-reviewed title="Reviewed" class="text-aegis-teal">{{ icon("check", "w-3.5 h-3.5", 2) }}</span>{% endif %}
       {#- One half of a transfer (issue 317): out of spending, and here is the other half. -#}
       {%- if row.transfer_pair %}<button type="button" data-transfer {{ hx_dialog('/transactions/' ~ row.id ~ '/transfer') }} aria-label="Transfer: open the other half" title="{{ 'Loan payment: the principal moved, the interest and escrow count' if row.is_split else 'Transfer: not counted in spending' }}" class="text-aegis-muted hover:text-aegis-teal">{{ icon("arrows-right-left", "w-3.5 h-3.5") }}</button>{% endif %}
@@ -38,7 +44,7 @@
     {% if row.suggestion %}
     {# The auto-categorize preview (pattern 3): nothing is written until
        Accept posts the ordinary categorize action. #}
-    <span class="suggestion inline-flex items-center gap-1 ml-2 px-1.5 py-0.5 rounded text-xxs border border-aegis-teal/50 text-aegis-text">
+    <span class="suggestion inline-flex items-center gap-1 ml-2 {{ pill() }} border-aegis-teal/50 text-aegis-text">
       Suggested: {{ row.suggestion.category_name }}
       <button type="button" hx-post="/transactions/{{ row.id }}/categorize" hx-vals='{{ {"category_id": row.suggestion.category_id, "show_account": show_account}|tojson }}'
               hx-target="closest tr" hx-swap="outerHTML" aria-label="Accept suggestion" class="text-aegis-teal hover:text-aegis-text">✓</button>
@@ -46,7 +52,7 @@
     </span>
     {% endif %}
     {% for tag in row.tags %}
-    <span class="tag inline-flex items-center gap-1 ml-2 px-1.5 py-0.5 rounded text-xxs border border-aegis-border text-aegis-muted">
+    <span class="tag inline-flex items-center gap-1 ml-2 {{ pill() }} border-aegis-border text-aegis-muted">
       {{ tag.name }}
       <button type="button" aria-label="Remove tag {{ tag.name }}"
               hx-delete="/transactions/{{ row.id }}/tags/{{ tag.id }}{%- if show_account -%}?show_account=true{%- endif -%}"
@@ -112,3 +118,10 @@
 </tr>
 {% if row_oob %}</template>{% endif %}
 {% endmacro %}
+
+
+{# The rows a register dialog acts on, and whether the register it answers
+   shows the account column: what every bulk dialog's form carries back. #}
+{% macro selection_fields(ids, show_account, name="transaction_ids") -%}
+{{ hidden_fields([(name, ids), ("show_account", ["true"] if show_account else [])]) }}
+{%- endmacro %}

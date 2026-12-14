@@ -60,7 +60,9 @@ Every macro in patterns 1–4 owes five answers:
 - **success** — swap the thing that changed, nothing more
 - **validation error** — 422 re-rendering the same fragment with `error_banner`
 - **server error** — a toast, via the global handler; 4xx/5xx never swap
-- **loading** — `hx-indicator` plus the `.htmx-request` CSS
+- **loading** — nothing to add: the bar along the top (`page_progress`)
+  runs while any htmx request is out. A section rendered before its data
+  says so with `loading_note`, which keeps the bar running until it lands.
 - **empty** — the `empty_state` macro, never a blank region
 
 ## Never write an hx attribute by hand
@@ -117,7 +119,8 @@ Before writing markup, look for the macro. There are already ~85 of them.
 - `table.html` — `data_table` (the one table: columns + rows, with `select`,
   `sort`, `scroll`, `flush`, and `row` for a caller-owned row), `table_row`,
   `pager`, `new_mark`
-- `feedback.html` — `empty_state`, `error_banner`, `toast_region`, `oob`,
+- `feedback.html` — `page_progress`, `loading_note`, `empty_state`,
+  `error_banner`, `toast_region`, `oob`,
   `sse_job`
 - `changes.html`, `imports.html`, `accounts.html`, `chat.html`, `bills.html` —
   domain vocabularies

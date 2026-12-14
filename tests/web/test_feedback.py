@@ -12,6 +12,7 @@ import pytest
 from starlette.responses import Response
 
 from app.components.web_frontend.rendering import (
+    PAGE_LOADING,
     close_dialog,
     dialog_done,
     go_to,
@@ -81,7 +82,7 @@ class TestToastRegionInTheAppShell(TestToastRegion):
 
 def render(source: str, **context: object) -> str:
     return templates.env.from_string(
-        '{% from "components/macros/feedback.html" import empty_state, error_banner %}'
+        '{% from "components/macros/feedback.html" import empty_state, error_banner, page_progress %}'
         + source
     ).render(**context)
 
@@ -291,3 +292,31 @@ class TestAction:
         assert "text-aegis-muted" in quiet.get("class")
         assert "btn-error" not in quiet.get("class")
         assert "btn-error" in danger.get("class") and danger.get("hx-delete") == "/r"
+
+
+def test_the_bar_sends_the_mark_its_script_reads() -> None:
+    script = one(render("{{ page_progress() }}"), "script[data-mark]")
+    assert script.get("data-mark") == PAGE_LOADING
+    # The script finds the bar as the element just before it.
+    assert "aegis-page-progress" in (script.getprevious().get("class") or "")
+
+
+class TestHiddenFields:
+    SOURCE = (
+        '{% from "components/macros/form.html" import hidden_fields %}'
+        "{{ hidden_fields(pairs) }}"
+    )
+
+    def test_a_list_sends_its_name_once_per_item(self) -> None:
+        """A dialog carries the ticked rows as ``transaction_ids=1&...=2``;
+        an empty list sends nothing, so an unset flag is never posted."""
+        pairs = [("transaction_ids", [1, 2]), ("show_account", []), ("q", "Gas")]
+        sent = [
+            (i.get("name"), i.get("value"))
+            for i in select(render(self.SOURCE, pairs=pairs), "input")
+        ]
+        assert sent == [
+            ("transaction_ids", "1"),
+            ("transaction_ids", "2"),
+            ("q", "Gas"),
+        ]

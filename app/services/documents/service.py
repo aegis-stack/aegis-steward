@@ -75,6 +75,7 @@ if TYPE_CHECKING:
         first_pages,
         page_for,
         pages_for,
+        pictured,
         tag_counts,
         tagged_with,
         tags_for_many,

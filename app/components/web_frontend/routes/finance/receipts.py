@@ -9,9 +9,20 @@ its budget.
 
 from __future__ import annotations
 
+from mimetypes import guess_type
 from typing import Annotated
+from urllib.parse import parse_qsl
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from starlette.responses import Response
 
 from app.components.web_frontend.documents import file_upload
@@ -28,7 +39,16 @@ from app.components.web_frontend.routes.finance.transactions import (
 from app.components.web_frontend.routes.requests import ACCEPTS
 from app.services.finance.constants import transaction_tag
 from app.services.finance.deps import get_finance_service, get_owner_user_id
-from app.services.finance.service import FinanceService, receipts_packet
+from app.services.finance.service import (
+    FORMATS,
+    SECTIONS,
+    FinanceService,
+    Format,
+    Packet,
+    packet_bytes,
+    read_packet,
+    table_text,
+)
 
 router = APIRouter(prefix="/transactions")
 
@@ -37,27 +57,82 @@ router = APIRouter(prefix="/transactions")
 PACKET_ROWS = 5000
 
 
-@router.get("/export", include_in_schema=False)
-async def export_packet(
+# How many rows the dialog's preview shows: enough to see the shape.
+PREVIEW_ROWS = 5
+Sections = Annotated[list[str] | None, Query(alias="section")]
+
+
+def _chosen(section: list[str] | None, section_sent: str) -> set[str]:
+    """The dialog's ticks; nothing ticked is nothing (``section_sent``, the
+    form's marker), and no word at all (a first open) is everything."""
+    if not section and not section_sent:
+        return set(SECTIONS)
+    return set(section or ()) & set(SECTIONS)
+
+
+async def _packet(
     filters: Annotated[RegisterFilters, Depends(register_filters)],
     service: Annotated[FinanceService, Depends(get_finance_service)],
     owner_user_id: Annotated[int | None, Depends(get_owner_user_id)],
     account_id: int | None = None,
-) -> Response:
-    """The register's filtered rows, with their receipts and claims, as
-    one zip (#332): the same listing the page shows."""
+) -> Packet:
+    """The register's filtered rows, read for export: the listing the page shows."""
     listing = await listing_for(
         filters, account_id, service, owner_user_id, page_size=PACKET_ROWS
     )
-    packet = await receipts_packet(
-        service.db, listing.items, owner_user_id=owner_user_id
-    )
+    return await read_packet(service.db, listing.items, owner_user_id=owner_user_id)
+
+
+@router.get("/export", include_in_schema=False)
+async def export_packet(
+    packet: Annotated[Packet, Depends(_packet)],
+    section: Sections = None,
+    section_sent: str = "",
+    format: Format = "csv",
+) -> Response:
+    """The chosen sections of the register's rows (#332): the rows alone
+    as one file, with receipts or claims as one zip."""
+    name, body = await packet_bytes(packet, _chosen(section, section_sent), format)
     return Response(
-        packet,
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": 'attachment; filename="transactions-with-receipts.zip"'
-        },
+        body,
+        media_type=guess_type(name)[0],
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.get("/export/options", include_in_schema=False)
+async def export_options(
+    request: Request,
+    packet: Annotated[Packet, Depends(_packet)],
+    filters: Annotated[RegisterFilters, Depends(register_filters)],
+    section: Sections = None,
+    section_sent: str = "",
+    account_id: int | None = None,
+    format: Format = "csv",
+) -> Response:
+    """What an export will hold, before it is taken: each section with its
+    count, the format, what the download holds and a look at its rows."""
+    chosen = _chosen(section, section_sent)
+    counts = packet.counts()
+    first = next(iter(packet.tables(chosen).values()), None)
+    picked = [key for key in SECTIONS if key in chosen]
+    download = "/transactions/export?" + filters.query(
+        account_id=account_id, format=format, section=picked
+    )
+    return dialog(
+        request,
+        "partials/transactions/export.html",
+        url=request.url.path,
+        scope=parse_qsl(filters.query(account_id=account_id)),
+        sections=[(key, label, counts[key]) for key, label in SECTIONS.items()],
+        formats=FORMATS,
+        chosen=chosen,
+        format=format,
+        contents=list(packet.layout(chosen, format)),
+        preview=table_text(first[0], first[1][:PREVIEW_ROWS], format) if first else "",
+        more=max(0, len(first[1]) - PREVIEW_ROWS) if first else 0,
+        download=download,
+        copy_url=download if Packet.single(chosen) else None,
     )
 
 
