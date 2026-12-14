@@ -409,3 +409,15 @@ class TestReconnecting:
         assert dialog.status_code == 422
         one(dialog.text, "[role=alert]")
         assert select(dialog.text, 'a[target="_blank"]') == []
+
+
+def test_the_banner_sits_in_the_top_bar_rather_than_pushing_the_page_down(
+    client: TestClient,
+) -> None:
+    """It loads after the page has drawn, so a banner in the flow moved
+    everything under the reader's pointer down a line. The bar across the
+    top stands empty on a wide screen, so it lands there."""
+    one(
+        client.get("/").text,
+        f'[data-top-strip] [data-attention-slot] [hx-get="{ATTENTION}"]',
+    )

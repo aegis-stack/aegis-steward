@@ -376,6 +376,14 @@ async def first_pages(
     return {row.document_id: row for row in rows.all()}
 
 
+async def pictured(db: AsyncSession, document_ids: list[int]) -> set[int]:
+    """Which of these documents have pictures of their pages: an approval
+    card draws the page it cites only where there is one, and a mail filed
+    as its text has none."""
+    pages = await first_pages(db, document_ids)
+    return {document_id for document_id, page in pages.items() if page.image_key}
+
+
 async def page_for(
     db: AsyncSession, document_id: int, page_number: int
 ) -> DocumentPage | None:

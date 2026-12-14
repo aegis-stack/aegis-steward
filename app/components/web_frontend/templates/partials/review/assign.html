@@ -1,11 +1,11 @@
-{% from "components/macros/form.html" import field, select, text_input, primary_button %}
+{% from "components/macros/form.html" import field, hidden_fields, select, text_input, primary_button %}
 {% from "components/macros/feedback.html" import error_banner %}
 {% from "components/macros/layout.html" import dialog_title %}
 {{ dialog_title("Set the payee",
                 "Every transaction under " ~ keys|length ~ " descriptor" ~ ("s" if keys|length != 1 else "") ~ " gets it, and future imports will too.") }}
 <form {{ hx_dialog_post('/review/no-payee/assign') }} class="space-y-4">
   {{ error_banner(errors) }}
-  {% for key in keys %}<input type="hidden" name="keys" value="{{ key }}">{% endfor %}
+  {{ hidden_fields([("keys", keys)]) }}
   {% call field("Existing payee") %}{{ select("merchant_id", merchants, merchant_id|int if merchant_id else None, blank="Choose a payee", block=True) }}{% endcall %}
   {% call field("Or a new payee") %}{{ text_input("new_name", new_name, placeholder="Shell, Whole Foods, Landlord") }}{% endcall %}
   {% call field("Also file under") %}{{ select("category_id", categories, category_id|int if category_id else None, blank="Leave categories alone", block=True) }}{% endcall %}

@@ -1,5 +1,6 @@
 {# The banner every page loads (layouts/app_shell): what needs you, on ONE
-   line (issue 584). A row a link pushed every page down. One problem is
+   line (issue 584). A row a link pushed every page down; so does a line in
+   the flow, so it sits in app_shell's top strip. One problem is
    its words and its fix; several are a count and Review, the list with a
    fix each. Not drawn on Settings > Connections, where the cards say it.
 
@@ -13,9 +14,9 @@
 <div data-attention data-key="{{ key }}" role="status"
      hx-get="{{ path }}/connections/attention" hx-trigger="htmx:pushedIntoHistory from:body" hx-swap="outerHTML"
      {% if rows %}x-data="{ gone: false }" x-init="try { gone = sessionStorage.getItem('attention') === '{{ key }}' } catch (e) {}" x-show="!gone"{% else %}hidden{% endif %}
-     class="shrink-0 border-b border-aegis-border bg-aegis-error/5 px-4 py-2 text-sm">
+     class="min-w-0 text-sm">
   {% if rows %}
-  <div class="flex items-center gap-3 min-w-0">
+  <div class="flex items-center gap-3 min-w-0 rounded-md bg-aegis-error/5 px-3 py-1.5">
     {{ dot("error") }}
     {% if rows|length == 1 %}{% set row = rows[0] %}
     <span data-need class="min-w-0 truncate text-aegis-text">{% if row.name %}{{ row.name }}: {% endif %}{{ row.reason }}</span>

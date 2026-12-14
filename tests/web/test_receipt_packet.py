@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 from datetime import date
 import io
+import json
 import zipfile
 
 from fastapi.testclient import TestClient
@@ -23,10 +24,12 @@ from app.services.finance.constants import transaction_tag
 from app.services.finance.models import FinanceTransaction
 from app.services.insurance.service import InsuranceService
 from app.services.matters.service import PartyService
+from tests.web import dom
 from tests.web.conftest import Ledger
-from tests.web.dom import one
+from tests.web.dom import none, one, text
 
 EXPORT = "/transactions/export"
+OPTIONS = f"{EXPORT}/options"
 
 
 async def _gas(db: AsyncSession) -> int:
@@ -121,17 +124,18 @@ class TestThePacket:
         assert [r["amount"] for r in rows] == ["-30.00", "-15.00"]
         assert all(r["receipts"] == "" and r["claim"] == "" for r in rows)
 
-    def test_the_register_offers_the_export_with_its_filters(
+    def test_the_register_asks_what_to_export_with_its_filters(
         self, client: TestClient, ledger: Ledger
     ) -> None:
-        link = one(client.get("/accounts/all?q=Gas").text, "a[data-export]")
-        assert link.get("href") == f"{EXPORT}?q=Gas"
+        """A press used to drop a zip with no word of what was in it."""
+        opener = one(client.get("/accounts/all?q=Gas").text, "[data-export]")
+        assert opener.get("hx-get") == f"{OPTIONS}?q=Gas"
 
-    def test_an_account_page_offers_its_own_export(
+    def test_an_account_page_asks_for_its_own_rows(
         self, client: TestClient, ledger: Ledger
     ) -> None:
-        card = one(client.get(f"/accounts/{ledger.card}").text, "a[data-export]")
-        assert card.get("href") == f"{EXPORT}?account_id={ledger.card}"
+        card = one(client.get(f"/accounts/{ledger.card}").text, "[data-export]")
+        assert card.get("hx-get") == f"{OPTIONS}?account_id={ledger.card}"
 
 
 class TestScope:
@@ -144,3 +148,88 @@ class TestScope:
             csv.DictReader(io.StringIO(packet.read("transactions.csv").decode()))
         )
         assert sorted(r["payee"] for r in rows) == ["Gas", "Mystery charge"]
+
+
+def _chosen(*sections: str, fmt: str = "csv") -> dict[str, object]:
+    """The dialog's form as it sends: its ``section_sent`` marker always, so
+    nothing ticked reads as nothing rather than as the first open's all."""
+    return {"q": "Gas", "format": fmt, "section_sent": "1", "section": list(sections)}
+
+
+class TestTheDialog:
+    @pytest.mark.asyncio
+    async def test_it_counts_what_each_section_holds(
+        self, hx: TestClient, ledger: Ledger, async_db_session: AsyncSession
+    ) -> None:
+        gas = await _gas(async_db_session)
+        await _with_receipt_and_claim(async_db_session, gas)
+
+        page = hx.get(OPTIONS, params={"q": "Gas"}).text
+
+        counts = {
+            row.get("data-export-section"): text(one(row, "[data-count]"))
+            for row in dom.select(page, "[data-export-section]")
+        }
+        assert counts == {"transactions": "1", "receipts": "1", "claims": "1"}
+        # First open: everything, as the old one-press zip had it.
+        assert len(dom.select(page, "input[name=section][checked]")) == 3
+
+    def test_rows_alone_preview_and_copy_as_the_file_will_read(
+        self, hx: TestClient, ledger: Ledger
+    ) -> None:
+        page = hx.get(OPTIONS, params=_chosen("transactions", fmt="json")).text
+
+        shown = json.loads(text(one(page, "#export-preview [data-preview]")))
+        assert [r["payee"] for r in shown] == ["Gas"]
+        link = one(page, "#export-preview a[data-export-download]")
+        # The whole file, read when pressed: never carried in the dialog.
+        copy = one(page, "#export-preview [data-copy-url]")
+        assert copy.get("data-copy-url") == link.get("href")
+        # A download replaces no page: without it the bar ran for good.
+        assert link.get("download") is not None
+        assert "format=json" in link.get("href") and "section=transactions" in link.get(
+            "href"
+        )
+
+    @pytest.mark.asyncio
+    async def test_files_make_a_zip_whose_contents_it_lists(
+        self, hx: TestClient, ledger: Ledger, async_db_session: AsyncSession
+    ) -> None:
+        gas = await _gas(async_db_session)
+        await _with_receipt_and_claim(async_db_session, gas)
+
+        page = hx.get(OPTIONS, params=_chosen("transactions", "receipts")).text
+
+        listed = [text(f) for f in dom.select(page, "#export-preview [data-file]")]
+        assert listed == ["transactions.csv", f"receipts/{gas}-Gas receipt.pdf"]
+        none(page, "#export-preview [data-copy-url]")  # a zip is no text to paste
+
+    def test_nothing_ticked_offers_nothing_to_download(
+        self, hx: TestClient, ledger: Ledger
+    ) -> None:
+        none(hx.get(OPTIONS, params=_chosen()).text, "a[data-export-download]")
+
+
+def test_rows_alone_download_as_one_file(client: TestClient, ledger: Ledger) -> None:
+    answer = client.get(
+        EXPORT, params={"q": "Gas", "section": "transactions", "format": "json"}
+    )
+
+    assert answer.headers["content-type"].startswith("application/json")
+    assert 'filename="transactions.json"' in answer.headers["content-disposition"]
+    assert [r["payee"] for r in answer.json()] == ["Gas"]
+
+
+def test_a_payee_a_sheet_would_run_leaves_as_text(
+    client: TestClient, ledger: Ledger
+) -> None:
+    """A bank feed's payee such as ``=HYPERLINK(...)`` reaches the sheet as
+    text, as the grids' own CSV copy has it (rows.js); an amount stays a
+    number."""
+    from app.services.finance.service import table_text
+
+    rows = [{"payee": "=HYPERLINK(1)", "amount": "-20.00"}]
+    read = list(
+        csv.DictReader(io.StringIO(table_text(["payee", "amount"], rows, "csv")))
+    )
+    assert read == [{"payee": "'=HYPERLINK(1)", "amount": "-20.00"}]

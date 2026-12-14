@@ -25,6 +25,7 @@ def test_the_export_runs_as_a_job_and_downloads_the_archive(
     started = live_client.post("/settings/export", headers=HX)
     _, final = follow(live_client, started.text)
     link = one(final, "a[data-export-download]")
+    assert link.get("download") is not None  # a download replaces no page: no bar
 
     archive = live_client.get(link.get("href") or "")
 

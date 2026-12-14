@@ -46,10 +46,14 @@
   {% endif %}
 
   <div class="flex-1 min-w-0 flex flex-col md:h-screen">
+    {# A bank that needs you, on every page (issue 310): it loads itself, so no
+       page's own render pays for it. It lands in the top strip, which stands
+       empty, so it moves nothing; the native shells have no strip. #}
+    {% set attention %}<div data-attention-slot class="flex-1 min-w-0"><div {{ hx_load("/settings/connections/attention") }}></div></div>{% endset %}
     {% if not native %}
-    {# Top strip: hamburger on mobile, an empty border-aligned bar on
-       desktop so content lines up with the sidebar's brand row. #}
-    <div class="shrink-0 h-12 md:h-14 border-b border-aegis-border flex items-center px-4">
+    {# Top strip: hamburger on mobile, the bank banner, and a border-aligned
+       bar on desktop so content lines up with the sidebar's brand row. #}
+    <div data-top-strip class="shrink-0 h-12 md:h-14 border-b border-aegis-border flex items-center gap-3 px-4">
       <button type="button"
               @click="mobileOpen = !mobileOpen"
               :aria-expanded="mobileOpen"
@@ -58,12 +62,11 @@
               class="md:hidden flex items-center justify-center w-8 h-8 text-aegis-muted hover:text-aegis-text transition-colors">
         {{ icon("bars", "w-5 h-5", 1.75) }}
       </button>
+      {{ attention }}
     </div>
+    {% else %}
+    {{ attention }}
     {% endif %}
-
-    {# A bank that needs you, on every page (issue 310): it loads itself, so no
-       page's own render pays for it. #}
-    <div {{ hx_load("/settings/connections/attention") }}></div>
 
     <main id="app-content" class="flex-1 min-w-0 px-4 md:px-8 lg:px-12 py-5 md:py-8 md:overflow-y-auto">
       {% block app_content %}{% endblock %}

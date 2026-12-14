@@ -9,6 +9,7 @@
    no category at all. #}
 {% from "components/macros/form.html" import primary_button, select, control %}
 {% from "components/macros/layout.html" import dialog_title %}
+{% from "components/macros/register_row.html" import selection_fields %}
 {% call dialog_title("Also " ~ merchant_name ~ "?" if similar else "File " ~ merchant_name ~ " the same way?") %}
 <p class="text-xs text-aegis-muted mb-4">
   {%- if similar -%}
@@ -29,8 +30,7 @@
      LOOKALIKES; after a bulk assign there are none, so without these the
      reply would carry no rows and the category would land in the ledger
      without landing on the screen. #}
-  {% for id in named_ids %}<input type="hidden" name="named_ids" value="{{ id }}">{% endfor %}
-  {% if show_account %}<input type="hidden" name="show_account" value="true">{% endif %}
+  {{ selection_fields(named_ids, show_account, name="named_ids") }}
 
   {% if similar %}
   <ul class="max-h-[18rem] overflow-y-auto divide-y divide-aegis-border/60 border-y border-aegis-border">

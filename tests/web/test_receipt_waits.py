@@ -33,6 +33,8 @@ async def receipt_card(async_db_session: AsyncSession, ledger: Ledger) -> int:
             status="read",
             method="text_layer",
             text="CVS pharmacy 09/03/2026\nTOTAL 10.80\n",
+            # A read PDF's page is drawn and stored, as extraction does.
+            image_key="testcase/cvs-1.png",
         )
     )
     rows, _ = await FinanceService(db).list_transactions(

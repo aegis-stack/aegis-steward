@@ -494,7 +494,7 @@ async def register_context(
         },
         "uncategorized_total": await uncategorized_total(service, owner_user_id),
         "show_account": account is None,
-        "export_path": "/transactions/export?"
+        "export_path": "/transactions/export/options?"
         + filters.query(account_id=account.id if account else None),
         "filtered": bool(filters.days != ranges.ALL or filters.q or filters.narrowed),
     }

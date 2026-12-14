@@ -13,7 +13,7 @@
    Each column posts its name (``column``) and what it is (``field``), in
    file order. A field belongs to one column: picking it for another
    clears it from the first. #}
-{% from "components/macros/form.html" import select, checkbox, button_classes %}
+{% from "components/macros/form.html" import button_classes, checkbox, hidden_fields, select %}
 {% from "components/macros/feedback.html" import error_banner %}
 {% from "components/macros/table.html" import data_table %}
 {% from "components/macros/imports.html" import date_reading %}
@@ -52,7 +52,7 @@
         files, this one is mapped. -#}
     <input type="hidden" name="layout_file" value="{{ layout.file_name or '' }}">
     {% if layout.reason %}
-    {% for format in layout.date_formats %}<input type="hidden" name="offered_format" value="{{ format }}">{% endfor %}
+    {{ hidden_fields([("offered_format", layout.date_formats)]) }}
     <input type="hidden" name="reason" value="{{ layout.reason }}">
     {% endif %}
     {#- Named for the file; nobody needs to name it. -#}

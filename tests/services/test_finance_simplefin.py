@@ -437,7 +437,13 @@ class TestSyncing:
             )
         ).one()
         assert connection.status == "error"
-        assert connection.status_detail == run.error == "ReadTimeout"
+        assert (
+            connection.status_detail
+            == run.error
+            == (
+                "The sync stopped on an error (ReadTimeout). It is tried again with the next sync."
+            )
+        )
 
 
 class TestTheClient:
@@ -482,6 +488,24 @@ class TestTheClient:
 
         assert "502" in raised.value.message
         assert "<" not in raised.value.message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("body", ["", "Service warming up"])
+    async def test_an_answer_that_is_not_data_reads_as_words(self, body: str) -> None:
+        """A 200 with nothing (or no JSON) in it was the parser's own words,
+        "Expecting value: line 1 column 1 (char 0)", on every bank of the
+        connection."""
+        client = SimpleFINClient(
+            transport=httpx.MockTransport(lambda _r: httpx.Response(200, text=body))
+        )
+
+        with pytest.raises(SimpleFINError) as raised:
+            await client.accounts(
+                ACCESS_URL, start=date(2026, 9, 1), end=date(2026, 9, 2)
+            )
+
+        assert "Expecting value" not in raised.value.message
+        assert "tried again with the next sync" in raised.value.message
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

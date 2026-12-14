@@ -10,9 +10,7 @@
    mounts its own modal inside its Alpine scope (layouts/app_shell.html),
    and the Overseer's layout mounts both (layouts/overseer.html).
 #}
-{% from "components/macros/layout.html" import appearance_head, theme_toggle, interactive_head, chat_scripts %}
-{% from "components/macros/feedback.html" import toast_region %}
-{% from "components/macros/icons.html" import sprite %}
+{% from "components/macros/layout.html" import appearance_head, theme_toggle, interactive_head, interactive_body, chat_scripts %}
 <!DOCTYPE html>
 <html lang="en" data-theme="{{ default_theme.name }}-{{ appearance_choices.mode[0] }}-{{ appearance_choices.finish[0] }}" data-appearance-choices='{{ appearance_choices|tojson }}'>
 <head>
@@ -48,10 +46,6 @@
   {% block head_extra %}{% endblock %}
 </head>
 <body class="min-h-dvh bg-aegis-bg text-aegis-text {% block body_class %}{% endblock %}">
-  {# The bar along the top while a page or an htmx request loads (app.js). #}
-  <div id="page-progress" class="aegis-page-progress" aria-hidden="true"></div>
-  {{ sprite() }}
-
   {% block navbar %}
   <div class="max-w-screen-xl mx-auto px-6 lg:px-16 py-3 flex items-center justify-between border-b border-aegis-border">
     <a href="/" class="text-sm font-semibold text-aegis-teal tracking-wide">{{ project_name }}</a>
@@ -72,9 +66,9 @@
 
   {% block footer %}{% endblock %}
 
-  {{ toast_region() }}
-
-  <script src="{{ static('js/app.js') }}"></script>
+  {# The modal and drawer come from the layout: the app shell and the
+     Overseer each mount their own. #}
+  {{ interactive_body(modals=False) }}
   <script src="{{ static('js/charts.js') }}" data-chart-js="{{ static('vendor/chart.js-4.4.7.umd.js') }}"></script>
   {% if chat_path is defined %}{{ chat_scripts() }}{% endif %}
   {% if auth_enabled %}<script src="{{ static('js/auth.js') }}"></script>{% endif %}
