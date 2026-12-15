@@ -6,14 +6,10 @@ Uses PydanticAI agents with support for multiple providers.
 
 """
 
-
 # providers stays the address every caller imports; what moved is
 # re-exported so none of them had to change.
 
-from openai import AsyncOpenAI
 from pydantic_ai import Agent
-from pydantic_ai.models.openai import OpenAIChatModel
-from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
 from app.services.ai.domains.llm.agents import (
@@ -50,9 +46,6 @@ from app.services.ai.domains.llm.model_factory import (
 __all__ = [
     "Agent",
     "ModelSettings",
-    "AsyncOpenAI",
-    "OpenAIChatModel",
-    "OpenAIProvider",
 ]
 
 

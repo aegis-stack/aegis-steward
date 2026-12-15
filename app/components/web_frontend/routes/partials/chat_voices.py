@@ -33,7 +33,7 @@ from app.components.web_frontend.chat_surface import ChatSurface
 from app.components.web_frontend.overseer_ai_common import section_url
 from app.components.web_frontend.rendering import dialog, templates, with_toast
 from app.core.config import settings
-from app.core.db import get_async_db
+from app.core.db import get_async_db, get_async_session
 from app.services.ai.service import (
     VoiceProfile,
     call_setup,
@@ -258,6 +258,6 @@ def add_voice_routes(router: APIRouter, mount: ChatSurface) -> None:
     async def preview_voice(profile_id: int) -> Response:
         """The preview passage in THIS profile's voice, whichever one is
         active."""
-        return await heard(
-            await profiles.profile_voice(profile_id, settings), design.PREVIEW_TEXT
-        )
+        async with get_async_session(read_only=True) as db:
+            voice_settings = await profiles.profile_voice(db, profile_id, settings)
+        return await heard(voice_settings, design.PREVIEW_TEXT)

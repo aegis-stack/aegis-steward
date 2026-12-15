@@ -149,10 +149,10 @@ def default_agent_config(lengths: dict[str, str] | None = None) -> AgentConfig:
 
 _cache: dict[str, AgentConfig] = {}
 # The newest recorded prompt change and agent edit when ``_cache`` was filled.
-_cache_version: tuple[Any, ...] | None = None
+_cache_version: tuple[object, ...] | None = None
 
 
-def _expire_if_changed(version: tuple[Any, ...]) -> None:
+def _expire_if_changed(version: tuple[object, ...]) -> None:
     """Empty the cache when an agent changed since it filled."""
     global _cache_version
     if version != _cache_version:

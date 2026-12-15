@@ -9,20 +9,16 @@ async def sync_llm_catalog_job() -> None:
     Runs every 6 hours to keep the LLM catalog up-to-date with
     the latest models, pricing, and capabilities from vendors.
     """
-    from sqlmodel import Session
-
-    from app.core.db import engine
-    from app.services.ai.service import sync_llm_catalog
+    from app.services.ai.service import sync_llm_catalog_in_thread
 
     try:
-        with Session(engine) as session:
-            # Hosted and local: a model pulled since the last run joins the
-            # catalog without anyone running ``llm sync --source local``.
-            result = await sync_llm_catalog(session, source="all")
-            logger.info(
-                f"LLM catalog sync complete: "
-                f"{result.models_added} added, {result.models_updated} updated"
-            )
+        # Hosted and local: a model pulled since the last run joins the
+        # catalog without anyone running ``llm sync --source local``.
+        result = await sync_llm_catalog_in_thread(source="all")
+        logger.info(
+            f"LLM catalog sync complete: "
+            f"{result.models_added} added, {result.models_updated} updated"
+        )
     except Exception as e:
         logger.error(f"LLM catalog sync failed: {e}")
 

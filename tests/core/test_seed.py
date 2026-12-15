@@ -11,6 +11,7 @@ def _module(slug: str, text: str = "static") -> dict[str, object]:
     return {"slug": slug, "name": slug, "prompt_content": text, "context_key": slug}
 
 
+@pytest.mark.queryspy(threshold=3)  # seeds, then reads the rows back
 def test_inserts_only_the_missing_rows(db_session: Session) -> None:
     db_session.add(ContextModule(**_module("present")))
     db_session.commit()

@@ -51,7 +51,9 @@ POLICY = "; ".join(
         "object-src 'self'",  # the PDF <object>
         "frame-ancestors 'self'",
         "base-uri 'self'",
-        "form-action 'self'",
+        # A page whose form sends the browser on (the MCP Allow page) adds
+        # where: Chrome holds a form's redirect to this too (``policy``).
+        "form-action 'self'{also}",
     )
 )
 # Pages that are not ours to police: Flet boots from inline script and
@@ -68,6 +70,14 @@ def csp_nonce() -> str:
     A context variable rather than request state, so a macro imported
     without context reads the same one as the page."""
     return _NONCE.get()
+
+
+def policy(form_action: str | None = None) -> str:
+    """This request's policy; ``form_action`` an origin a form here may
+    also send the browser on to. A route that sets it keeps its own."""
+    return POLICY.format(
+        nonce=_NONCE.get(), also=f" {form_action}" if form_action else ""
+    )
 
 
 def _policed(path: str) -> bool:
@@ -94,9 +104,7 @@ class SecurityHeadersMiddleware:
                 for name, value in HEADERS.items():
                     headers.setdefault(name, value)
                 if policed and headers.get("content-type", "").startswith("text/html"):
-                    headers.setdefault(
-                        "Content-Security-Policy", POLICY.format(nonce=nonce)
-                    )
+                    headers.setdefault("Content-Security-Policy", policy())
             await send(message)
 
         token = _NONCE.set(nonce)

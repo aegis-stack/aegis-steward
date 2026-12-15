@@ -162,6 +162,23 @@ def sign_in_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
+def sign_in_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sign-in on, as a deployed build runs: a request needs a session or a
+    token, so a test of who may reach a route sees the gate."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "AUTH_ENABLED", True)
+
+
+@pytest.fixture
+def auth_on(sign_in_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sign-in on, with the seeded ``owner1@test.local`` an admin."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ADMIN_USER_EMAILS", ["owner1@test.local"])
+
+
+@pytest.fixture
 def fake_service(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Generator[Callable[..., Path]]:
@@ -1110,6 +1127,19 @@ async def user_factory(async_db_session: AsyncSession):
         return await user_service.create_user(UserCreate(**defaults))
 
     return _make
+
+
+@pytest.fixture
+async def token_owner(user_factory) -> int | None:
+    """Whose MCP token a test makes: a person, made for it."""
+    return (await user_factory()).id
+
+
+@pytest.fixture
+def token_maker(authenticated_client: TestClient) -> TestClient:
+    """Who makes a machine's token over the API (MCP's, a runner's): a
+    signed-in person, their own."""
+    return authenticated_client
 
 
 @pytest.fixture

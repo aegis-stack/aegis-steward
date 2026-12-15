@@ -89,6 +89,9 @@ def get_component_display_info(
     elif component_name == ComponentName.SECRETS:
         return ("Secrets", get_component_subtitle(ComponentName.SECRETS, metadata))
 
+    elif component_name == ComponentName.MCP:
+        return ("MCP", get_component_subtitle(ComponentName.MCP, metadata))
+
     elif component_name == ComponentName.FRONTEND:
         return ("Frontend", "Flet")
 
@@ -197,6 +200,7 @@ class StatusOverviewPanel(ft.Container):
             f"service_{FINANCE_COMPONENT_NAME}",
             ComponentName.INGRESS,
             ComponentName.SECRETS,
+            ComponentName.MCP,
         ]
 
         # Build rows in order

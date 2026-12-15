@@ -95,6 +95,7 @@ class ChatSurface:
     # its ``bind`` may turn them back on for the request of someone who
     # runs the install (an admin).
     operator_controls: bool = True
+    builds_stacks: bool = False  # Build a stack on the stage: Overseer's only
     # Whether its agent proposes changes for someone to approve: the queue
     # of them beside the thread. A mount whose agent only reads leaves it
     # out.
@@ -456,6 +457,7 @@ def _call_context(chat: ChatSurface) -> dict[str, Any]:
         "calls": offers_calls(chat),
         # A call's engine and running cost are the operator's figures.
         "operator": chat.operator_controls,
+        "builds": chat.operator_controls and chat.builds_stacks,
     }
 
 

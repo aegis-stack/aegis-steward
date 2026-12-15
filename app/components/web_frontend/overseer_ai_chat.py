@@ -29,6 +29,7 @@ OVERSEER = ChatSurface(
     user="api-user",
     surface="overseer",
     agent_drawer=True,
+    builds_stacks=True,
     eval_cases=f"{PARTIALS}/evals/cases/new" if HAS_EVALS else None,
     bind=for_viewer,
 )

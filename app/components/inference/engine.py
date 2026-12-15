@@ -15,6 +15,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, computed_field, field_validator
 
 from app.components.inference.activity import get_inference_activity
+from app.components.inference.metrics import EngineMetrics, Series
 from app.core.log import logger
 
 # What a caller may ask of a model: warm it into memory, or free it.
@@ -169,6 +170,9 @@ class BaseInferenceEngine(ABC):
     REPORTS_MEMORY: ClassVar[bool] = True
     # Whether there is a server at all (``NoEngine`` is none).
     SERVES: ClassVar[bool] = True
+    # The figures its own ``/metrics`` gives (``EngineMetrics`` field: the
+    # series it writes); none where it serves none.
+    METRICS: ClassVar[dict[str, Series]] = {}
 
     def __init__(
         self,
@@ -233,6 +237,19 @@ class BaseInferenceEngine(ABC):
             response = await client.post(f"{self.base_url}{path}", json=body)
             response.raise_for_status()
 
+    async def metrics(self) -> EngineMetrics | None:
+        """Its own ``/metrics`` now, where it gives any (``METRICS``); None
+        where it gives none or does not answer."""
+        if not self.METRICS:
+            return None
+        try:
+            async with self._client() as client:
+                response = await client.get(f"{self.base_url}/metrics")
+                response.raise_for_status()
+        except httpx.HTTPError:
+            return None
+        return EngineMetrics.read(response.text, self.METRICS)
+
     @abstractmethod
     async def get_server_status(self) -> InferenceServerStatus:
         """The server now; unreachable is ``available=False``, not an error."""
@@ -240,6 +257,12 @@ class BaseInferenceEngine(ABC):
     @abstractmethod
     async def fetch_models(self) -> list[InferenceModel]:
         """The models it has; raises the HTTP error when it is down."""
+
+    async def describe(self, models: list[InferenceModel]) -> list[InferenceModel]:
+        """``models`` with what the engine says of each beyond its list
+        (what it can do, its window, its make), where it says more; as
+        listed here: llama.cpp and Splash list it all."""
+        return models
 
     async def fit_context(self, models: list[str]) -> dict[str, int]:
         """Give each of ``models`` the window chat runs it at, where the

@@ -29,13 +29,10 @@ from app.services.ai.domains.chat.attachments import (
     build_user_content,
 )
 from app.services.ai.domains.chat.cards import attach_cards, card_stage
-from app.services.ai.domains.chat.readings import (
-    merge_staged_readings,
-    reading_stage,
-)
+from app.services.ai.domains.chat.readings import merge_staged_readings, reading_stage
 from app.services.ai.domains.chat.user_memory import memory_user
 from app.services.ai.domains.llm.providers import ProviderNotInstalledError
-from app.services.ai.domains.llm.timing import TurnClock
+from app.services.ai.domains.llm.timing import TurnClock, output_ms
 from app.services.ai.domains.spend.recording import chat_action
 from app.services.ai.models import (
     ConversationMessage,
@@ -45,7 +42,7 @@ from app.services.ai.models import (
 )
 from app.services.ai.service.base import (
     AIServiceError,
-    ProviderError,
+    provider_error_for,
 )
 from app.services.ai.service.chat import ChatMixin, reply_metadata
 from app.services.ai.service.trace import (
@@ -224,6 +221,7 @@ class StreamingMixin(ChatMixin):
                     build_user_content(conversation_context, attachments)
                 ) as events:
                     async for event in interleave(events, reads):
+                        turn_clock.observe(event)
                         text_chunk = ""
                         turn_clock.observe(event)
                         notice = step_notice(
@@ -296,9 +294,8 @@ class StreamingMixin(ChatMixin):
                         )
 
             timing = turn_clock.spent()
-            response_time_ms = float(sum(timing.values()))
+            response_time_ms = turn_clock.elapsed_ms
 
-            # Add final message to conversation using accumulated streaming content
             final_content = streaming_conv.accumulated_content or "No content received"
             ai_message = conversation.add_message(
                 MessageRole.ASSISTANT, final_content, message_id=message_id
@@ -317,6 +314,7 @@ class StreamingMixin(ChatMixin):
                 stream_usage,
                 user_id,
                 duration_ms=response_time_ms,
+                output_ms=output_ms(timing),
                 conversation_id=conversation.id,
                 model=current.model,
             )
@@ -358,7 +356,7 @@ class StreamingMixin(ChatMixin):
         except (ModelRetry, UnexpectedModelBehavior) as e:
             error_msg = f"AI provider streaming error: {e}"
             logger.error(error_msg)
-            raise ProviderError(error_msg) from e
+            raise provider_error_for(e, error_msg) from e
 
         except ProviderNotInstalledError:
             # Re-raise without wrapping - CLI will handle display

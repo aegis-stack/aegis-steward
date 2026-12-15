@@ -174,8 +174,8 @@
    it (``has-[]``). A chat card opened larger sits on the page's own black,
    as it does in the thread; a tool run (its script and output, read line
    by line, ``data-run``) gets room, a form or table with much to show (``data-wide``)
-   the page, a short form (``data-narrow``) a column, and a picture or a
-   video (``data-snug``) is as wide as itself. Mounted
+   the page, a form (``data-narrow``, which ``hx_dialog_post`` sets) a column,
+   and a picture or a video (``data-snug``) is as wide as itself. Mounted
    once by the app shell, outside ``#app-content``. #}
 {% macro dialog() %}
 {#- Its X (``data-dialog-close``), a click on the backdrop and Escape close
@@ -531,9 +531,8 @@
    nothing swaps here (hx-swap="none"). #}
 {% macro confirm(title, body, url, label="Remove", method="delete", attrs="", tone="danger") %}
 {#- ``data-narrow`` because a confirmation is always a question and two
-    buttons. The dialog sizes itself from its BODY, and without the mark
-    a six-word question was drawn across the full 4xl - a line the eye
-    has to travel to read "Remove this?". -#}
+    buttons: the dialog sizes itself from its body, and a short question
+    drawn across its full width is a line the eye has to travel. -#}
 <div data-narrow>
 {{ dialog_title(title, body) }}
 <div class="flex items-center justify-end gap-3">

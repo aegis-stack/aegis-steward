@@ -16,6 +16,7 @@ from tests._fake_ollama import (
     RUNNING,
     SPEECH_READY,
     hearing,
+    metered,
     serve,
     speaking,
 )
@@ -148,7 +149,6 @@ def _became(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 def _serve_llama(monkeypatch: pytest.MonkeyPatch, **values: object) -> list[list[str]]:
     """``make llama`` with these settings, on port 8090: the argv it became."""
-
     from app.components.inference.llamacpp import LlamaCppEngine
     from app.core.config import settings
 
@@ -335,6 +335,20 @@ def test_kokoro_without_a_checkout_says_how_to_get_one(
     assert "SPEECH_SERVER_DIR" in result.output and "git clone" in result.output
 
 
+def test_mlx_audio_without_its_host_says_where_it_comes_from(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A stack without the AI service's voice has no host script to run."""
+    from app.cli import inference
+
+    monkeypatch.setattr(inference, "MLX_AUDIO_HOST", tmp_path / "none.py")
+
+    result = invoke(["inference", "mlx-audio"])
+
+    assert result.exit_code != 0
+    assert "ai[voice]" in result.output
+
+
 def test_status_lists_every_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     """``inference status`` shows each engine as Overseer's overview does,
     and says where one reports no memory rather than print 0."""
@@ -406,7 +420,6 @@ def test_splash_serves_its_model_where_the_app_reaches_it(
     SPLASH_BASE_URL's port, with SPLASH_ARGS as typed, accepting the Host a
     container asks for: Splash refuses one it was not started accepting
     (403), and from a container the app asks for ``host.docker.internal``."""
-
     from app.components.inference.splash import SplashEngine
     from app.core.config import settings
 
@@ -451,21 +464,25 @@ def test_splash_not_installed_says_how_to_get_it(
 
 
 def test_mlx_audio_serves_where_the_app_reaches_it(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """``make mlx-audio``: this process becomes mlx-audio's server, on
-    MLX_AUDIO_BASE_URL's port, through the host's launcher (it takes a clone's
-    clip inline); it loads Qwen3-TTS at the first line asked."""
+    MLX_AUDIO_BASE_URL's port (else its own), through the host's launcher
+    (it takes a clone's clip inline); it loads Qwen3-TTS at the first line
+    asked."""
 
     from app.cli import inference
     from app.core.config import settings
 
-    monkeypatch.setattr(settings, "MLX_AUDIO_BASE_URL", "http://localhost:8891/v1")
+    host = tmp_path / "mlx_audio_host.py"  # it ships with ai[voice] alone
+    host.write_text("")
+    monkeypatch.setattr(inference, "MLX_AUDIO_HOST", host)
     became = _became(monkeypatch)
+    for url, port in (("http://localhost:8891/v1", "8891"), (None, "8881")):
+        monkeypatch.setattr(settings, "MLX_AUDIO_BASE_URL", url)
 
-    assert invoke(["inference", "mlx-audio"]).exit_code == 0
-    assert became == [
-        [
+        assert invoke(["inference", "mlx-audio"]).exit_code == 0
+        assert became.pop() == [
             "uvx",
             "--python",
             "3.12",
@@ -474,6 +491,59 @@ def test_mlx_audio_serves_where_the_app_reaches_it(
             "python",
             str(inference.MLX_AUDIO_HOST),
             "--port",
-            "8891",
+            port,
         ]
-    ]
+
+
+def test_metrics_says_the_engines_figures_as_overseer_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests import _fake_splash
+
+    metered(monkeypatch, "splash", _fake_splash.ROUTES)
+
+    said = invoke(["inference", "metrics"]).output
+    every = invoke(["inference", "metrics", "--all"]).output
+
+    assert "Writing: 131 tok/s" in said and "Cache hits: 94.7%" in said
+    assert "Prompt cache" in said and "Cancelled: 10" in said
+    assert "splash_requests_cancelled_total" not in said
+    assert "splash_requests_cancelled_total: 10" in every
+
+
+def test_metrics_where_the_engine_gives_none_says_which_do(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests import _fake_ollama
+
+    metered(monkeypatch, "ollama", _fake_ollama.ROUTES)
+
+    result = invoke(["inference", "metrics"])
+
+    assert result.exit_code != 0
+    assert "Ollama gave no metrics" in result.output
+
+
+@pytest.mark.parametrize("action", ["load", "unload"])
+def test_model_moves_the_text_engines_model(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    from tests._fake_ollama import FakeClient
+
+    serve(monkeypatch)
+    monkeypatch.setattr(FakeClient, "calls", [])
+
+    assert invoke(["inference", "model", action, RUNNING.name]).exit_code == 0
+    assert FakeClient.calls == [(action, RUNNING.name)]
+
+
+def test_model_says_when_the_engine_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests._fake_ollama import FakeClient
+
+    serve(monkeypatch)
+    monkeypatch.setattr(FakeClient, "loaded", False)
+
+    result = invoke(["inference", "model", "load", RUNNING.name])
+
+    assert result.exit_code != 0
+    assert "could not load" in result.output

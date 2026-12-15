@@ -8,11 +8,12 @@ What each choice says is a row (``models/voice/delivery``): a dial's
 table holds its choices' text, ``voice_style`` the styles. A new table
 starts with the seeds here; after that the rows are the text, loaded
 where the voice is read (``use``, from ``profiles``); the form they are
-put in is lines (``delivery_*``, ``lines``). A voice profile keeps its choices as keys into
-those tables, riding on the settings as choices (``voiced``), put
-together where the model that speaks them is settled (``spoken_by``). How
-she words things (``writes``) is not said to the speech model: it is told
-to the model that writes what she says, on a call (``wording``).
+put in is lines (``delivery_*``, ``lines``). A voice profile keeps its
+choices as keys into those tables, riding on the settings as choices
+(``voiced``), put together where the model that speaks them is settled
+(``spoken_by``). How she words things (``writes``) is not said to the
+speech model: it is told to the model that writes what she says, on a
+call (``wording``).
 """
 
 from typing import TYPE_CHECKING, Any, Self
@@ -282,8 +283,8 @@ def voiced(picked: Delivery | None, written: str | None) -> dict[str, Any]:
 
 
 def locale(settings: Any) -> str | None:
-    """The locale settings sounding as a voice speak in: its accent's
-    (``SEEDED_LOCALES``); None where no accent is picked."""
+    """The locale settings sounding as a voice speak in: its accent's row's
+    (``voice_accent.locale``); None where no accent is picked."""
     picked = riding(settings)
     return _locales.get(picked.accent) if picked else None
 

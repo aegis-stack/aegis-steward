@@ -762,8 +762,7 @@ class TestFixtures:
 
     def test_chat_agent_gets_code_mode_and_its_tools(self, db_session: Session) -> None:
         """The chat agent seeds flagged for code mode with the finance
-        tools attached, provided the tool rows exist (registry sync)."""
-        from app.services.ai.fixtures import load_agent_registry_fixtures
+        tools granted, by the tool rows the same seed writes first."""
         from app.services.finance.domains.detection.analyst.seeds import (
             FINANCE_CHAT_TOOL_NAMES,
         )

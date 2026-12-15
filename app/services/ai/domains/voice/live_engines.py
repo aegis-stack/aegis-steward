@@ -62,7 +62,8 @@ question, look that up too. Never fill it in from general knowledge.
 - Do not announce that you are looking something up: they hear you \
 working while your tools run. Nor say what it will find: what you write \
 beside a tool call is said at once, before its result, so a finding waits \
-for the script that checks it.
+for the script that checks it. And it has been heard: after the result, \
+carry on from there, never say it again.
 - Listen to how they sound as well as what they say. Rushed or \
 frustrated, acknowledge it in a few words and get to what helps, calmer \
 and slower than they are. Relaxed or pleased, be easy with them too, and \
@@ -105,7 +106,6 @@ GPT_LIVE_MANNERS = (
 # What a seeded engine's voice steers (``LiveEngine.steers``): Gemini Live
 # takes an accent in its instructions ("with a French accent", its Live
 # API docs), unlike Gemini's TTS, and holds it only in its locale.
-OPENAI_LIVE = OPENAI_STEERS
 GEMINI_LIVE = [*GEMINI_STEERS, "accent", "locale"]
 
 # The engines a fresh app offers, by catalog model id.
@@ -121,7 +121,7 @@ ENGINE_SEEDS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "gpt-realtime-2.1",
-        "steers": OPENAI_LIVE,
+        "steers": OPENAI_STEERS,
         "model": "gpt-realtime-2.1",
         "note": "turn-taking, the agent's own brain; billed by its tokens",
         "instructions": LIVE_CALL_INSTRUCTIONS,
@@ -130,7 +130,7 @@ ENGINE_SEEDS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "gpt-realtime-2.1-mini",
-        "steers": OPENAI_LIVE,
+        "steers": OPENAI_STEERS,
         "model": "gpt-realtime-2.1-mini",
         "note": "turn-taking, cheapest",
         "instructions": LIVE_CALL_INSTRUCTIONS,
@@ -139,7 +139,7 @@ ENGINE_SEEDS: tuple[dict[str, Any], ...] = (
     },
     {
         "key": "gpt-live",
-        "steers": OPENAI_LIVE,
+        "steers": OPENAI_STEERS,
         "model": "gpt-live-1",
         "note": "full duplex; billed by the minute",
         "instructions": LIVE_CALL_INSTRUCTIONS,
@@ -275,8 +275,8 @@ async def choose(
     turn-taking) lends its instructions, its voice's and, to a realtime
     model, its reply cap (a chain's is its model's, ``reply_cap``) as its
     row holds them (the seed's only when that row is gone), to be tuned on
-    the new row afterwards. None when the catalog lacks the model or no call can
-    reach it (``reachable``)."""
+    the new row afterwards. None when the catalog lacks the model or no
+    call can reach it (``reachable``)."""
     engine = await queries.engine_for_model(session, model_id)
     if engine is None:
         found = await queries.model_vendor(session, model_id)

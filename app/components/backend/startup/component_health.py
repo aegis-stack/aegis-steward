@@ -83,6 +83,10 @@ async def startup_hook() -> None:
 
     register_health_check(ComponentName.SECRETS, check_secrets_health)
     logger.info("Secrets component health check registered")
+    # Register MCP component health check (how many granted tools are served)
+    from app.components.mcp.health import check_mcp_health
+
+    register_health_check(ComponentName.MCP, check_mcp_health)
 
     logger.info("Component health detection complete")
 

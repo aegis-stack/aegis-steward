@@ -77,7 +77,7 @@ services:
       retries: 3
       # A grace, not a wait: it goes healthy at its first good check. A
       # 1-CPU server booting it beside a restarted worker and scheduler
-      # took past 100s (2026-12-13), and a rolling deploy kills it then.
+      # took 108s (2026-12-13), and a rolling deploy kills it past the budget.
       start_period: 300s
     restart: unless-stopped
     # No swap past the limit, on every service with one: at the ceiling the
