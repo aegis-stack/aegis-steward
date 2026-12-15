@@ -2,9 +2,9 @@
 
 The read/write surface behind the dashboard agents tab, the API and the
 CLI. Every write stamps the agent's ``updated_at``, which empties the
-agent loader's warm cache in every process on its next resolve, and every change to a system prompt is recorded
-(``AgentPromptChange``): the row is the only source of an agent's prompt,
-and code only seeds it.
+agent loader's warm cache in every process on its next resolve, and every
+change to a system prompt is recorded (``AgentPromptChange``): the row is
+the only source of an agent's prompt, and code only seeds it.
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -212,8 +212,8 @@ async def update_agent(
     source: str = "dashboard",
     note: str | None = None,
 ) -> Agent:
-    """Apply editable-field changes and invalidate the cached config. A
-    new system prompt is recorded with ``source`` and ``note``."""
+    """Apply editable-field changes, stamped edited. A new system prompt
+    is recorded with ``source`` and ``note``."""
     if session is None:
         async with get_async_session() as owned_session:
             return await update_agent(

@@ -24,6 +24,7 @@ Selected capabilities:
 - Comms: email, SMS, and voice.
 - Secrets: encrypted credential store; read keys with `await secrets.get(name)`.
 - Deploy (compose): the socket-proxy service gives `app.core.runtime` read-only Docker access.
+- MCP: `<app> mcp` serves the tools granted in `MCP_TOOLS` over stdio, and the webserver at `/mcp` to a client that signs a person in (or brings a token, `<app> mcp-tokens`); register a tool with `app.core.tools.register_tool` and declare its `effect`.
 - Ingress: reverse proxy and TLS.
 
 ## Daily commands
@@ -117,10 +118,12 @@ execution history is recorded. See the `add-scheduled-job` skill.
 
 Every route, socket and mount is behind one gate
 (`app/components/backend/middleware/request_gate.py`): signed out, only its
-public list answers, so a new route needs nothing to be protected. Never add
-to that list beyond the way in. Admin-only work (sends, enqueue, run-now)
-takes `require_admin`. Owner scope is `get_owner_user_id`: the household's
-rows (`None`) for whoever is signed in. See the `protect-an-endpoint` skill.
+public list answers, so a new route needs nothing to be protected. Never add to
+that list beyond the way in (sign-in, or a route that checks its own
+credential: Plaid's signature, an MCP token). Admin-only work (sends, enqueue,
+run-now) takes `require_admin`. Owner scope is `get_owner_user_id`: the
+household's rows (`None`) for whoever is signed in. See the
+`protect-an-endpoint` skill.
 
 ## Skills
 

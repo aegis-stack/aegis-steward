@@ -65,7 +65,7 @@ def client(
     the assertions read one database (a profile's preview reads it on a
     session of its own)."""
     on_session(app, async_db_session)
-    monkeypatch.setattr(profiles, "get_async_session", opens(async_db_session))
+    monkeypatch.setattr(chat_voices, "get_async_session", opens(async_db_session))
     sign_in(app, monkeypatch, status_with(services=[AI]))
     return TestClient(app)
 
@@ -98,7 +98,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             "GPT Realtime 2.1",
             "openai",
             "realtime",
-            live_engines.OPENAI_LIVE,
+            live_engines.OPENAI_STEERS,
         ),
         LOCAL: ("Qwen 3.8 27B", "llamacpp", "chat", []),
     }

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, model_validator
 from pydantic_settings import SettingsConfigDict
 
+from app.components.mcp.settings import McpSettings
 from app.core.configurable import Configurable, timezones
 from app.core.constants import DEV_ENVS, HOST_LOOPBACK, AppEnv, ComponentName, QueueName
 from app.core.formatting import format_slug
@@ -32,6 +33,7 @@ LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 class Settings(
     VoiceSettings,
+    McpSettings,
     OverseerSettings,
     MailSettings,
     SettingsBase,

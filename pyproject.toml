@@ -53,6 +53,8 @@ dependencies = [
     "sqlalchemy>=2.0.0,<3",
     "aiosqlite>=0.19.0,<0.23",
     "greenlet>=1.1.0,<4",
+    # 3.4 needs starlette 1.x, which the fastapi pin above rules out.
+    "fastmcp>=3.2,<3.4",
     "jinja2>=3.1.0,<4",
     "python-jose[cryptography]==3.3.0",
     "bcrypt>=4.0.0,<6",
@@ -84,7 +86,7 @@ dependencies = [
     "onnxruntime>=1.32,<2",
     # Parakeet hearing in the app (onnx-asr); PyAV decodes the browser's webm.
     "onnx-asr[cpu,hub]>=0.12.0",
-    "av>=19.0.2",
+    "av>=19.0.2,<20",
 ]
 
 [project.scripts]
@@ -255,7 +257,7 @@ cmd = "docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile
 
 
 [tool.poe.tasks.stop]
-help = "Gracefully stop all services (and the Kokoro-FastAPI and Splash serve started)"
+help = "Gracefully stop all services (and the host servers serve started)"
 script = "scripts.dev_tasks:stop"
 
 [tool.poe.tasks.clean]

@@ -1,3 +1,4 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
 project_name: aegis-steward
 project_description: A production-ready async Python application built with Aegis
   Stack
@@ -22,19 +23,23 @@ include_inference: true
 inference_engine: llamacpp
 inference_placement: host
 inference_speech: none
+inference_hearing: none
+inference_embeddings: none
 include_secrets: true
 secrets_backend: database
 include_deploy: true
 deploy_target: compose
-include_mcp: false
+include_mcp: true
 include_storage: false
 include_browser: false
+include_runner: false
 ingress_tls: true
 ingress_domain: ''
 scheduler_backend: sqlite
 include_auth: true
 auth_level: basic
 include_oauth: false
+include_auth_guest: false
 include_ai: true
 ai_framework: pydantic-ai
 ai_providers: llamacpp
@@ -42,6 +47,7 @@ ai_backend: sqlite
 ai_rag: false
 ai_voice: true
 ai_evals: false
+ai_rag_embed_server: false
 ollama_mode: host
 include_comms: true
 include_payment: false
@@ -59,14 +65,12 @@ insights_per_user: false
 include_finance: true
 finance_plaid: true
 finance_snaptrade: true
-_commit: 85feddb1c89ecd6c9db269669999f18b3e7b79b9
-_src_path: git+file:///Users/leonardbedner/Workspace/worktrees/aegis-stack-update-85feddb1c
-_template_version: 0.21.0.post136+g85feddb1c
+_commit: 53f5b1142995476945deb96e26f16884d4857e3d
+_src_path: git+file:///Users/leonardbedner/Workspace/worktrees/aegis-stack-update-53f5b1142
+_template_version: 0.22.0.post18+g53f5b1142
 ai_with_persistence: true
 finance_import: true
 include_auth_org: false
 include_auth_rbac: false
 project_slug: aegis-steward
 scheduler_with_persistence: true
-include_runner: false
-ai_rag_embed_server: false

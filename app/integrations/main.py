@@ -31,6 +31,9 @@ from app.components.backend.security.trusted_proxies import (  # noqa: E402
     TrustedProxyMiddleware,
 )
 from app.components.frontend.main import create_frontend_app  # noqa: E402
+from app.components.mcp.http import PATH as MCP_PATH  # noqa: E402
+from app.components.mcp.http import discovery_routes as mcp_discovery  # noqa: E402
+from app.components.mcp.http import mount_app as mount_mcp_app  # noqa: E402
 from app.components.web_frontend.assets import CachedStaticFiles  # noqa: E402
 from app.components.web_frontend.main import (  # noqa: E402
     add_error_pages,
@@ -115,6 +118,11 @@ def create_integrated_app() -> FastAPI:
         )
 
     create_backend_app(app)
+    # MCP over HTTP, token required (its lifespan runs from the backend's
+    # hooks). Mounted before the pages so no page route answers for it.
+    app.mount(MCP_PATH, mount_mcp_app())
+    # How a client given only the URL finds where to sign in to it.
+    app.router.routes.extend(mcp_discovery())
     # Server-rendered pages at /. Registered as routes rather than a mount so
     # API paths (/health, /docs) keep resolving; Flet still owns /dashboard.
     app.include_router(create_web_frontend_app())

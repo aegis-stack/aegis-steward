@@ -3,8 +3,7 @@ place of the template's defaults.
 
 Engines are table data, their instructions the row's alone: a missing row
 is added from the seeds, and an existing one is never rewritten. A missing
-table (migrations not yet run) must not stop
-the app from booting.
+table (migrations not yet run) must not stop the app from booting.
 """
 
 from typing import Any

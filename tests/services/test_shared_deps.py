@@ -25,12 +25,6 @@ def _app() -> FastAPI:
     return app
 
 
-@pytest.fixture
-def auth_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "AUTH_ENABLED", True)
-    monkeypatch.setattr(settings, "ADMIN_USER_EMAILS", ["owner1@test.local"])
-
-
 def _as_owner() -> dict[str, str]:
     """A seeded owner (``KNOWN_OWNER_IDS``), committed on the app's engine."""
     return {

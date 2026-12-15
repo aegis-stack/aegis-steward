@@ -1,0 +1,344 @@
+"""MCP over HTTP at /mcp: the stdio server's tools for a client elsewhere,
+signed in with an MCP token. No token, no tools; the token's owner is who
+its calls act for, and its scope which tools it sees."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from app.components.mcp import http, tokens
+from app.core.config import settings
+from app.core.tools import current_owner_user_id, register_tool
+from app.services.shared.deps import get_owner_user_id
+from tests._session import opens
+from tests.components.mcp_calls import Recorder
+
+# A client's session is several HTTP requests (initialize, initialized, then
+# the call), and each checks its token: one lookup per request, not a loop.
+pytestmark = [pytest.mark.queryspy(threshold=5), pytest.mark.usefixtures("sign_in_on")]
+
+HEADERS = {
+    "accept": "application/json, text/event-stream",
+    "content-type": "application/json",
+}
+INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "claude-code", "version": "1"},
+    },
+}
+
+
+async def look(order_id: str) -> dict[str, Any]:
+    """Look up an order by id, for whoever the call acts for."""
+    return {"order_id": order_id, "owner": current_owner_user_id.get()}
+
+
+async def file_it(note: str) -> dict[str, Any]:
+    """File a note for approval."""
+    return {"status": "pending", "note": note}
+
+
+async def save(note: str) -> str:
+    """Save a note."""
+    return note
+
+
+async def peek() -> str:
+    """What only an admin sees in Overseer."""
+    return "logs"
+
+
+class Rpc:
+    """A client's JSON-RPC over HTTP, signed in with ``token``."""
+
+    def __init__(self, client: httpx.AsyncClient, token: str | None) -> None:
+        self._client = client
+        self._headers = HEADERS | (
+            {"authorization": f"Bearer {token}"} if token else {}
+        )
+        self._id = 1
+
+    async def open(self) -> httpx.Response:
+        response = await self._client.post("/", json=INITIALIZE, headers=self._headers)
+        if response.status_code == 200:
+            self._headers["mcp-session-id"] = response.headers["mcp-session-id"]
+            await self._client.post(
+                "/",
+                json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                headers=self._headers,
+            )
+        return response
+
+    async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        self._id += 1
+        message = {"jsonrpc": "2.0", "id": self._id, "method": method}
+        response = await self._client.post(
+            "/", json=message | {"params": params or {}}, headers=self._headers
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+
+@pytest.fixture
+def granted(
+    clean_registry: None,
+    async_db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The HTTP app reads tokens through the test's session, and is granted
+    a read, a proposal and a write."""
+
+    async def keep(call: Any) -> None:
+        return None
+
+    monkeypatch.setattr(http, "get_async_session", opens(async_db_session))
+    monkeypatch.setattr(http, "record", keep)
+    monkeypatch.setattr(settings, "MCP_TOOLS", ["look", "file_it", "save", "peek"])
+    register_tool("look", look, effect="read")
+    register_tool("file_it", file_it, effect="proposes")
+    register_tool("save", save, effect="writes")
+    register_tool("peek", peek, effect="read", admin=True)
+
+
+@asynccontextmanager
+async def serving() -> AsyncIterator[httpx.AsyncClient]:
+    """The HTTP app with its lifespan running, entered and left in the
+    test's own task (a fixture would leave it in another)."""
+    app = http.build_http_app()
+    async with app.lifespan(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            yield c
+
+
+async def _token(db: AsyncSession, token_owner: int | None, scope: str) -> str:
+    _, value = await tokens.create(db, token_owner, "laptop", scope)
+    return value
+
+
+async def _tools(rpc: Rpc) -> list[str]:
+    listed = await rpc.call("tools/list")
+    return sorted(tool["name"] for tool in listed["result"]["tools"])
+
+
+async def test_no_token_is_refused_and_sees_no_tools(granted: None) -> None:
+    async with serving() as served:
+        response = await Rpc(served, None).open()
+
+    assert response.status_code == 401
+
+
+async def test_a_revoked_token_is_refused(
+    granted: None, async_db_session: AsyncSession, token_owner: int | None
+) -> None:
+    value = await _token(async_db_session, token_owner, "read")
+    (row,) = await tokens.live(async_db_session, token_owner)
+    await tokens.revoke(async_db_session, row.id, token_owner)
+
+    async with serving() as served:
+        assert (await Rpc(served, value).open()).status_code == 401
+
+
+async def test_a_read_token_sees_the_reads(
+    granted: None, async_db_session: AsyncSession, token_owner: int | None
+) -> None:
+    value = await _token(async_db_session, token_owner, "read")
+    async with serving() as served:
+        rpc = Rpc(served, value)
+        await rpc.open()
+        tools = await _tools(rpc)
+
+    assert tools == ["look"]
+
+
+async def test_a_propose_token_also_sees_the_proposals_never_a_write(
+    granted: None, async_db_session: AsyncSession, token_owner: int | None
+) -> None:
+    value = await _token(async_db_session, token_owner, "propose")
+    async with serving() as served:
+        rpc = Rpc(served, value)
+        await rpc.open()
+        tools = await _tools(rpc)
+
+    assert tools == ["file_it", "look"]
+
+
+async def test_a_token_with_no_owner_is_refused(
+    granted: None, async_db_session: AsyncSession
+) -> None:
+    """One made before auth was added was the operator's; with auth a token
+    is a person's, so it is refused and its holder makes their own."""
+    value = await _token(async_db_session, None, "read")
+
+    async with serving() as served:
+        assert (await Rpc(served, value).open()).status_code == 401
+
+
+async def test_an_admins_token_also_sees_the_admin_reads(
+    granted: None,
+    async_db_session: AsyncSession,
+    user_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await user_factory()
+    value = await _token(async_db_session, user.id, "read")
+    monkeypatch.setattr(settings, "ADMIN_USER_EMAILS", [user.email])
+    async with serving() as served:
+        rpc = Rpc(served, value)
+        await rpc.open()
+        tools = await _tools(rpc)
+
+    assert tools == ["look", "peek"]
+
+
+async def test_an_admin_read_is_refused_to_anyone_else(
+    granted: None, async_db_session: AsyncSession, user_factory: Any
+) -> None:
+    """Overseer shows its reads (health, errors, logs) to admins only, and
+    any user may make a token: the token reaches no further."""
+    value = await _token(async_db_session, (await user_factory()).id, "propose")
+    async with serving() as served:
+        rpc = Rpc(served, value)
+        await rpc.open()
+        answer = await rpc.call("tools/call", {"name": "peek", "arguments": {}})
+
+    assert answer.get("error") or answer["result"]["isError"]
+
+
+async def test_a_call_acts_for_whom_its_owner_does(
+    granted: None, async_db_session: AsyncSession, user_factory: Any
+) -> None:
+    """As the owner's own requests do (``get_owner_user_id``)."""
+    user = await user_factory()
+    value = await _token(async_db_session, user.id, "read")
+    async with serving() as served:
+        rpc = Rpc(served, value)
+        await rpc.open()
+        answer = await rpc.call(
+            "tools/call", {"name": "look", "arguments": {"order_id": "A1"}}
+        )
+
+    owner = answer["result"]["structuredContent"]["owner"]
+    assert owner == await get_owner_user_id(user)
+
+
+async def test_a_call_is_recorded_with_its_transport_token_and_owner(
+    granted: None,
+    async_db_session: AsyncSession,
+    token_owner: int | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = Recorder()
+    monkeypatch.setattr(http, "record", calls)
+    monkeypatch.setattr(settings, "MCP_OWNER_USER_ID", None)
+    value = await _token(async_db_session, token_owner, "read")
+    async with serving() as served:
+        rpc = Rpc(served, value)
+        await rpc.open()
+        await rpc.call("tools/call", {"name": "look", "arguments": {"order_id": "A1"}})
+
+    [call] = calls
+    assert (call.transport, call.token, call.user_id) == ("http", "laptop", token_owner)
+
+
+async def test_a_call_outside_the_scope_is_refused(
+    granted: None, async_db_session: AsyncSession, token_owner: int | None
+) -> None:
+    value = await _token(async_db_session, token_owner, "read")
+    async with serving() as served:
+        rpc = Rpc(served, value)
+        await rpc.open()
+        answer = await rpc.call(
+            "tools/call", {"name": "file_it", "arguments": {"note": "hi"}}
+        )
+
+    assert answer.get("error") or answer["result"]["isError"]
+
+
+async def test_the_backend_hooks_run_the_mounted_apps_lifespan(
+    granted: None,
+    async_db_session: AsyncSession,
+    token_owner: int | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mount's lifespan does not run on its own: the backend's startup
+    hook enters the app ``main.py`` mounted, and its shutdown hook leaves
+    it, so a session starts without ``main.py``'s lifespan knowing MCP."""
+    from app.components.backend.shutdown import mcp_lifespan as stop
+    from app.components.backend.startup import mcp_lifespan as start
+
+    value = await _token(async_db_session, token_owner, "read")
+    # The session's app keeps its own mount once this test is done.
+    monkeypatch.setattr(http, "mounted", http.mounted)
+    app = http.mount_app()
+    await start.startup_hook()
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            assert (await Rpc(c, value).open()).status_code == 200
+    finally:
+        await stop.shutdown_hook()
+
+
+async def test_its_sessions_end_as_the_server_starts_closing(
+    granted: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A client's open stream ends when the server starts shutting down
+    (``concurrency.closing``), not after: the server waits for every
+    connection to close before the shutdown hooks run, so a session still
+    open was cancelled on each reload (2026-10-25)."""
+    from app.components.backend import background
+    from app.components.backend.shutdown import mcp_lifespan as stop
+    from app.components.backend.startup import mcp_lifespan as start
+    from app.core import concurrency
+
+    started: list[asyncio.Task[None]] = []
+    begin = background.start
+
+    def kept(name: str, work: Any) -> asyncio.Task[None]:
+        started.append(begin(name, work))
+        return started[-1]
+
+    monkeypatch.setattr(background, "start", kept)
+    monkeypatch.setattr(http, "mounted", http.mounted)
+    http.mount_app()
+    await start.startup_hook()
+    try:
+        assert not started[0].done()
+        concurrency.closing().set()
+        await asyncio.wait_for(asyncio.shield(started[0]), 5)
+    finally:
+        await stop.shutdown_hook()
+
+
+def test_the_webserver_serves_it_at_mcp(client: TestClient) -> None:
+    """Mounted in the app: a request without a token is refused (401).
+    The lifespan is the hooks' test's, above."""
+    response = client.post(f"{http.PATH}/", json=INITIALIZE, headers=HEADERS)
+
+    assert response.status_code == 401
+
+
+def test_connect_says_how_a_client_signs_in_over_http() -> None:
+    """The URL alone (the client signs the person in), or a token made by
+    hand for a client that cannot open a browser."""
+    from app.services.system import ui_mcp
+
+    signs_in, token = [
+        c["command"] for c in ui_mcp.connect() if "--transport http" in c["command"]
+    ]
+
+    assert signs_in.endswith(f"{http.PATH}/")
+    assert token.startswith(signs_in)
+    assert "Authorization: Bearer" in token

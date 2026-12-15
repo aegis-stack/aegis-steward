@@ -974,6 +974,70 @@ class TestLocalSync:
         monkeypatch.setattr(llm_sync_service, "attach_labs", nothing)
         return engine
 
+    async def test_an_ollama_model_goes_in_as_api_show_describes_it(
+        self, sync_db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An MLX model (#2274): its window, what it can do and its
+        description from ``/api/show``, with no window set on the model."""
+        import httpx
+
+        from app.components.inference.ollama import OllamaEngine
+        from app.core.config import settings
+        from app.services.ai.domains.llm.etl import llm_sync_service
+        from tests._fake_ollama import serving
+
+        monkeypatch.setattr(settings, "OLLAMA_CONTEXT", 0)
+        listed = serving(
+            {
+                "/api/version": {"version": "0.40.0"},
+                "/api/tags": {
+                    "models": [
+                        {
+                            "name": "qwen4:35b-a3b",
+                            "model": "qwen4:35b-a3b",
+                            "size": 33_400_000_000,
+                            "details": {"format": "safetensors"},
+                        }
+                    ]
+                },
+                "/api/ps": {"models": []},
+                "/api/show": {
+                    "details": {
+                        "family": "qwen4_moe",
+                        "parameter_size": "56.8B",
+                        "quantization_level": "nvfp4",
+                    },
+                    "model_info": {"qwen4_moe.context_length": 1048576},
+                    "capabilities": ["completion", "tools", "vision"],
+                },
+            }
+        )
+        engine = OllamaEngine(
+            "http://ollama:11434", transport=httpx.MockTransport(listed)
+        )
+        _answering(monkeypatch, engine)
+
+        async def nothing(*args: object) -> None:
+            """Labs and marks fetch from outside (their own tests)."""
+
+        monkeypatch.setattr(llm_sync_service, "attach_labs", nothing)
+        monkeypatch.setattr(llm_sync_service, "attach_provider_marks", nothing)
+
+        await LLMSyncService(sync_db_session).sync(source="local")
+
+        model = sync_db_session.exec(
+            select(LargeLanguageModel).where(
+                LargeLanguageModel.model_id == "qwen4:35b-a3b"
+            )
+        ).one()
+        assert model.context_window == 1048576
+        deployment = sync_db_session.exec(
+            select(LLMDeployment).where(LLMDeployment.llm_id == model.id)
+        ).one()
+        assert deployment.function_calling is True
+        assert "Family: qwen4_moe" in model.description
+        assert "Quantization: nvfp4" in model.description
+
     async def test_a_model_goes_in_at_the_window_its_engine_gave_it(
         self, sync_db_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1080,6 +1144,47 @@ class TestLocalSync:
             ).all()
         )
         assert served == {"llamacpp", "splash"} and not result.errors
+
+    async def test_every_engine_is_asked_before_anything_is_written(
+        self, sync_db_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A write pending across an engine's answer holds SQLite's lock for
+        as long as the engine takes, with every other writer waiting
+        (#2303): the engines are all read first, then the catalog written."""
+        import httpx
+        from sqlalchemy import event
+
+        from app.components.inference.splash import SplashEngine
+        from tests import _fake_llamacpp, _fake_splash
+        from tests._fake_ollama import serving
+
+        llama = self._served(monkeypatch, _fake_llamacpp.ROUTES)
+        splash = SplashEngine(
+            "http://splash:8095",
+            transport=httpx.MockTransport(serving(_fake_splash.ROUTES)),
+        )
+        _answering(monkeypatch, llama, splash)
+        flushed: list[bool] = [False]
+        event.listen(
+            sync_db_session, "after_flush", lambda *_: flushed.__setitem__(0, True)
+        )
+        event.listen(
+            sync_db_session, "after_commit", lambda *_: flushed.__setitem__(0, False)
+        )
+        holding: list[str] = []
+        for engine in (llama, splash):
+            asked = engine.get_server_status
+
+            async def status(asked: Any = asked, name: str = engine.NAME) -> Any:
+                if flushed[0] or sync_db_session.new or sync_db_session.dirty:
+                    holding.append(name)
+                return await asked()
+
+            monkeypatch.setattr(engine, "get_server_status", status)
+
+        await LLMSyncService(sync_db_session).sync(source="local")
+
+        assert holding == []
 
     async def test_a_router_marks_what_a_loaded_model_can_do_and_keeps_the_rest(
         self, sync_db_session: Session, monkeypatch: pytest.MonkeyPatch

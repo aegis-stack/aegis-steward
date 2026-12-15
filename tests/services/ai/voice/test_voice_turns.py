@@ -62,6 +62,7 @@ def _voiced(service: AIService) -> tuple[FakeSTT, FakeTTS]:
     return stt, tts
 
 
+
 @pytest.mark.asyncio
 # Two turns, so every per-turn query (the agent row, its context modules)
 # runs exactly twice by design; three would still be an N+1 inside a turn.
@@ -155,6 +156,7 @@ async def test_a_spoken_turn_is_the_typed_turn(
     assert spoken.audio_response == b"mp3"
 
 
+
 @pytest.mark.asyncio
 async def test_the_turn_carries_its_context_and_the_hint(
     monkeypatch: pytest.MonkeyPatch,
@@ -190,9 +192,35 @@ async def test_the_turn_carries_its_context_and_the_hint(
         "user_id": OWNER,
         "agent_slug": AGENT,
         "surface": SURFACE,
+        "heard": False,
     }
     assert {key: seen[key] for key in expected} == expected
     assert stt.calls[0][0].prompt == "Aegis, Illiana"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked", [{"voice_mode": True}, {"return_audio": True}])
+async def test_an_answer_said_aloud_is_at_the_call_length(
+    monkeypatch: pytest.MonkeyPatch, asked: dict[str, bool]
+) -> None:
+    """Read out, the answer is heard (``AgentConfig.heard``): at the typed
+    length it ran long, then was cut at a sentence end."""
+    service = AIService(settings)
+    _voiced(service)
+    seen: dict[str, Any] = {}
+
+    async def _chat(**kwargs: Any) -> Any:
+        seen.update(kwargs)
+        from app.services.ai.models import ConversationMessage, MessageRole
+
+        return ConversationMessage(id="m-1", role=MessageRole.ASSISTANT, content="ok")
+
+    monkeypatch.setattr(service, "chat", _chat)
+    await service.voice_chat(
+        audio=AudioInput(content=b"wav", format=AudioFormat.WAV), **asked
+    )
+
+    assert seen["heard"] is True
 
 
 @pytest.mark.asyncio
