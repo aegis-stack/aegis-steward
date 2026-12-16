@@ -24,6 +24,7 @@ import pytest
 from app.core import steps
 from app.services.ai.domains.chat.agent_loader import AgentConfig, default_agent_config
 from app.services.ai.domains.chat.user_memory import UserContext
+from app.services.ai.domains.llm.timing import TurnClock
 from app.services.ai.models import AIProvider, Conversation, MessageRole
 from app.services.ai.service import AIService
 import app.services.ai.service.chat as chat_module
@@ -1042,15 +1043,15 @@ class TestToolUseSurfacing:
         service, _recorder, _captured, monkeypatch = harness
         _stub_resolve(monkeypatch, _scripting())
 
+        spent = {"read_ms": 8000, "think_ms": 200, "write_ms": 300, "tools_ms": 1500}
+        monkeypatch.setattr(TurnClock, "spent", lambda self: spent)
+
         chunks = [chunk async for chunk in service.stream_chat("hello")]
 
         meta = chunks[-1].metadata
-        assert set(meta["timing"]) == {"read_ms", "think_ms", "write_ms", "tools_ms"}
-        spent = sum(meta["timing"].values())
-        assert abs(spent - meta["response_time_ms"]) < 50
-        generating = meta["timing"]["think_ms"] + meta["timing"]["write_ms"]
-        if generating:
-            assert meta["gen_tps"] == round(5 * 1000 / generating, 1)
+        assert meta["timing"] == spent
+        assert meta["output_tokens"] > 0
+        assert meta["gen_tps"] == round(meta["output_tokens"] * 1000 / 500, 1)
 
     async def test_the_saved_answer_keeps_what_the_final_frame_reported(
         self, harness: tuple[AIService, MagicMock, dict[str, Any], pytest.MonkeyPatch]

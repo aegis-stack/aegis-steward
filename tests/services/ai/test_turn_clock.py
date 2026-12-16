@@ -43,6 +43,7 @@ def test_each_stretch_of_a_turn_is_its_phase() -> None:
         "write_ms": 10_000,
         "tools_ms": 7_000,
     }
+    assert clock.elapsed_ms == 85_000
 
 
 def test_the_tools_run_until_the_last_is_back() -> None:

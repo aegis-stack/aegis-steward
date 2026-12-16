@@ -347,6 +347,24 @@ class TestSpeechServer:
         assert status.metadata == status.sub_components[OllamaEngine.NAME].metadata
         assert status.metadata["version"]
 
+    async def test_the_check_carries_the_engines_own_figures(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Where the engine gives metrics, the sampler's last figures (not
+        every series), so whoever reads the check (Illiana's health tool)
+        sees what Overseer shows."""
+        from tests import _fake_splash
+        from tests._fake_ollama import metered
+
+        self._answers(monkeypatch, SPEECH_READY)
+        metered(monkeypatch, "splash", _fake_splash.ROUTES)
+        await series.sample(sampler.ENGINE_METRICS)
+
+        said = (await check_inference_health()).metadata["metrics"]
+
+        assert said["cache_hit_ratio"] == pytest.approx(0.947, abs=0.001)
+        assert "every" not in said
+
     async def test_an_engine_that_cannot_be_built_is_unhealthy_not_raised(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -613,3 +631,46 @@ class TestFitContext:
 
         assert await engine.fit_context(["qwen4"]) == {}
         assert created == []
+
+
+class TestDescribe:
+    """``/api/tags`` says nothing of an MLX model but its size, and of any
+    model neither its window nor what it can do (2026-11-25, #2274)."""
+
+    async def test_each_model_is_described_as_api_show_says(self) -> None:
+        import json
+
+        from app.components.inference.engine import InferenceModel
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            if json.loads(request.content)["model"] == "gone":
+                return httpx.Response(404, json={"error": "not found"})
+            return httpx.Response(
+                200,
+                json={
+                    "details": {
+                        "format": "safetensors",
+                        "family": "qwen4_moe",
+                        "parameter_size": "56.8B",
+                        "quantization_level": "nvfp4",
+                    },
+                    "model_info": {"qwen4_moe.context_length": 1048576},
+                    "capabilities": ["completion", "tools", "vision", "thinking"],
+                },
+            )
+
+        engine = OllamaEngine(
+            "http://ollama:11434", transport=httpx.MockTransport(answer)
+        )
+        mlx = InferenceModel(name="qwen4:35b-a3b", model="qwen4:35b-a3b", size=1)
+        gone = InferenceModel(name="gone", model="gone", size=1)
+
+        described, kept = await engine.describe([mlx, gone])
+
+        assert described.details.family == "qwen4_moe"
+        assert described.details.parameter_size == "56.8B"
+        assert described.details.quantization_level == "nvfp4"
+        assert described.details.context_length == 1048576
+        assert described.capabilities == ["completion", "tools", "vision", "thinking"]
+        # One Ollama will not describe is synced as its list gave it.
+        assert kept == gone

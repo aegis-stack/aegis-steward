@@ -1,7 +1,7 @@
 """Writing one vendor, model, deployment, price or modality row."""
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session
 
@@ -34,6 +34,9 @@ from app.services.ai.models.llm import (
     LLMPrice,
     Modality,
 )
+
+if TYPE_CHECKING:
+    from app.components.inference.engine import InferenceModel
 
 
 class UpsertMixin:
@@ -369,3 +372,90 @@ class UpsertMixin:
             self.session.add(mod_record)
             existing_modalities[(modality, direction)] = mod_record
             result.modalities_synced += 1
+
+    def _sync_local_model(
+        self,
+        local_model: InferenceModel,
+        vendor: LLMOrg,
+        context_window: int,
+        result: SyncResult,
+        dry_run: bool,
+    ) -> None:
+        """Sync one model the engine serves to the database.
+
+        Args:
+            local_model: The model, as the engine reports it.
+            vendor: The engine's vendor record.
+            context_window: The window it serves at, else the one it
+                reports; 0 when neither.
+            result: SyncResult to update.
+            dry_run: If True, don't persist changes.
+        """
+        model_id = local_model.model_id  # e.g., "llama3.2" without tag
+        existing = self._model_cache.get(model_id)
+
+        # Generate title from model name
+        title = model_id.replace("-", " ").replace("_", " ").title()
+
+        # Build description from available metadata (nested in details)
+        desc_parts = []
+        if local_model.details.family:
+            desc_parts.append(f"Family: {local_model.details.family}")
+        if local_model.details.parameter_size:
+            desc_parts.append(f"Parameters: {local_model.details.parameter_size}")
+        if local_model.details.quantization_level:
+            desc_parts.append(f"Quantization: {local_model.details.quantization_level}")
+        desc_parts.append(f"Size: {local_model.size_gb:.1f} GB")
+        description = " | ".join(desc_parts)
+
+        if existing:
+            # Update existing model
+            changed = any(
+                [
+                    self._update_if_changed(existing, "title", title),
+                    self._update_if_changed(existing, "description", description),
+                    self._update_if_changed(existing, "served_by_org_id", vendor.id),
+                    self._update_if_changed(existing, "enabled", True),
+                    bool(context_window)
+                    and self._update_if_changed(
+                        existing, "context_window", context_window
+                    ),
+                ]
+            )
+
+            if changed:
+                if not dry_run:
+                    self.session.add(existing)
+                result.models_updated += 1
+        else:
+            # Create new model
+            model = LargeLanguageModel(
+                model_id=model_id,
+                title=title,
+                description=description,
+                context_window=context_window,
+                streamable=True,
+                enabled=True,
+                color=VENDOR_METADATA.get(vendor.name, {}).get("color", "#FFFFFF"),
+                family=local_model.details.family,
+                served_by_org_id=vendor.id,
+            )
+
+            if not dry_run:
+                self.session.add(model)
+                self.session.flush()
+
+            self._model_cache[model_id] = model
+            result.models_added += 1
+            logger.debug(f"Added local model: {model_id}")
+            existing = model
+        # Whether it calls tools, in the engine's own report; one it cannot
+        # give (a router's unloaded model) keeps what the last one said.
+        caps = local_model.capabilities
+        self._deploy(
+            existing,
+            vendor,
+            result,
+            dry_run,
+            **({} if caps is None else {"function_calling": "tools" in caps}),
+        )

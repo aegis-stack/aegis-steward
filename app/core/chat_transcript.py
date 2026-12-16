@@ -18,7 +18,7 @@ import re
 from typing import Any
 
 from app.core.config import settings
-from app.core.formatting import counted
+from app.core.formatting import counted, format_duration_ms
 from app.core.steps import SCRIPT, doing
 from app.core.tools import card_tool_names, result_data
 
@@ -284,7 +284,7 @@ def footer_line(meta: dict[str, Any]) -> str:
     if meta.get("gen_tps"):
         parts.append(f"{meta['gen_tps']} tps")
     if meta.get("response_time_ms"):
-        parts.append(f"{meta['response_time_ms'] / 1000:.1f}s")
+        parts.append(format_duration_ms(meta["response_time_ms"]))
     cost = meta.get("cost")
     if cost:
         parts.append(f"${cost:.4f}")

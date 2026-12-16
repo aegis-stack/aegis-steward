@@ -5,11 +5,69 @@ Health monitoring for authentication and authorization service functionality.
 Checks JWT configuration, database connectivity, and service-specific metrics.
 """
 
+import asyncio
+from dataclasses import dataclass
+from typing import Any
+
 from app.core.config import settings
 from app.core.formatting import counted
 from app.core.log import logger
 from app.core.security import access_token_minutes
 from app.services.system.models import ComponentStatus, ComponentStatusType
+
+
+@dataclass
+class _Counts:
+    """What the database says, read off the loop (``_count``)."""
+
+    error: str | None = None
+    users: int = 0
+    verified: int = 0
+    orgs: int = 0
+
+
+def _count() -> _Counts:
+    """Whether the database answers, and its users (and orgs): blocking
+    reads, so ``check_auth_service_health`` hands this to a thread."""
+    try:
+        from sqlalchemy import text
+
+        from app.core.db import db_session
+    except ImportError:
+        return _Counts(error="Database module not available for user storage")
+    try:
+        with db_session() as session:
+            session.execute(text("SELECT 1"))
+            return _tally(session)
+    except Exception as e:
+        return _Counts(error=f"Database connectivity issue: {str(e)}")
+
+
+def _tally(session: Any) -> _Counts:
+    """The users (and orgs); none, with a warning, when counting fails:
+    the page shows none rather than failing the check."""
+    import sqlalchemy as sa
+    from sqlalchemy import func
+    from sqlmodel import select
+
+    from app.models.user import User
+
+    counts = _Counts()
+    try:
+        # Single query for total and verified counts
+        row = session.execute(
+            select(
+                func.count().label("total"),
+                func.sum(
+                    sa.case((User.is_verified == True, 1), else_=0)  # noqa: E712
+                ).label("verified"),
+            ).select_from(User)
+        ).one()
+        counts.users = row.total
+        counts.verified = row.verified or 0
+    except Exception as e:
+        logger.warning(f"Auth health: counting users failed: {e}")
+    return counts
 
 
 async def check_auth_service_health() -> ComponentStatus:
@@ -42,21 +100,10 @@ async def check_auth_service_health() -> ComponentStatus:
             jwt_errors.append("ACCESS_TOKEN_EXPIRE_MINUTES not properly configured")
 
         # Check database dependency for user storage
-        database_available = True
-        try:
-            from sqlalchemy import text
-
-            from app.core.db import db_session
-
-            with db_session() as session:
-                # Test database connectivity with a simple query
-                session.execute(text("SELECT 1"))
-        except ImportError:
-            database_available = False
-            jwt_errors.append("Database module not available for user storage")
-        except Exception as e:
-            database_available = False
-            jwt_errors.append(f"Database connectivity issue: {str(e)}")
+        counts = await asyncio.to_thread(_count)
+        database_available = counts.error is None
+        if counts.error:
+            jwt_errors.append(counts.error)
 
         # Determine service status
         if jwt_errors:
@@ -74,35 +121,9 @@ async def check_auth_service_health() -> ComponentStatus:
             message = "Auth service configured and ready"
 
         # Get user count for display
-        user_count = 0
-        user_count_display = "0"
-        verified_user_count = 0
-        if database_available:
-            try:
-                import sqlalchemy as sa
-                from sqlalchemy import func
-                from sqlmodel import select
-
-                from app.core.db import db_session
-                from app.models.user import User
-
-                with db_session() as session:
-                    # Single query for total and verified counts
-                    row = session.execute(
-                        select(
-                            func.count().label("total"),
-                            func.sum(
-                                sa.case((User.is_verified == True, 1), else_=0)  # noqa: E712
-                            ).label("verified"),
-                        ).select_from(User)
-                    ).one()
-                    user_count = row.total
-                    verified_user_count = row.verified or 0
-
-                    user_count_display = "100+" if user_count > 100 else str(user_count)
-            except Exception:
-                # If user counting fails, leave as 0
-                pass
+        user_count = counts.users
+        user_count_display = "100+" if user_count > 100 else str(user_count)
+        verified_user_count = counts.verified
 
         # Format token expiry for display: what a session cookie lasts here
         # (longer in dev), the figure Overseer's Sessions page shows too.

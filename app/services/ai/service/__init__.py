@@ -93,6 +93,7 @@ if TYPE_CHECKING:
         SyncResult,
         get_catalog_stats,
         sync_llm_catalog,
+        sync_llm_catalog_in_thread,
         sync_source,
     )
     from app.services.ai.domains.llm.etl.queries import (
@@ -256,6 +257,7 @@ if TYPE_CHECKING:
         AIServiceError,
         ConversationError,
         ProviderError,
+        TokenLimitExhaustedError,
     )
 
 __getattr__, __all__ = facade.lazy(__name__, __file__)

@@ -309,9 +309,9 @@ async def agent_by_slug(session: AsyncSession, slug: str) -> Agent | None:
 async def answer_lengths(session: AsyncSession) -> dict[str, str]:
     """Every length's text by key, in order, the closing rule (``RULE``)
     among them."""
-    # ponytail: resolved configs keep this text until an agent changes
-    # (``agents_version``); an editor for these rows adds its own newest
-    # edit to that version.
+    # ponytail: resolved configs cache this text until an agent's prompt or
+    # row changes (``agents_version``); an editor for these rows must move
+    # that version too (stamp the agents' ``updated_at``).
     rows = await session.exec(
         select(AnswerLength).order_by(col(AnswerLength.sort_order))
     )

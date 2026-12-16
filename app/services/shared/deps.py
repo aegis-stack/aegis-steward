@@ -108,9 +108,13 @@ async def get_owner_user_id(
 get_optional_owner_user_id = get_owner_user_id
 
 
-# Whose a token a machine shows the app is, to whoever makes or revokes
-# one (an MCP client's, a runner's): the signed-in person's own.
-get_token_holder = get_owner_user_id
+async def get_token_holder(
+    user: User = Depends(get_current_active_user),
+) -> int | None:
+    """Whose a token a machine shows the app is, to whoever makes, lists or
+    revokes one (an MCP client's): the signed-in person's own, not the
+    household's scope (``get_owner_user_id``), so it can be revoked."""
+    return user.id
 
 
 async def owner_is_admin(session: AsyncSession, owner_user_id: int | None) -> bool:

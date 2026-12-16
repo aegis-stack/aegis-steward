@@ -1,8 +1,8 @@
 """The Overseer AI page's Agents and Memory sections.
 
 Agents: the agent registry, each agent's definition edited in the drawer
-(persona, sampling, model pin, active). Grants (tools, context modules) are
-shown, not edited: the registry keeps them out of its editable fields.
+(persona, sampling, model pin, active, and its grants: its tools and
+context modules, ticked).
 
 Memory: the context modules an agent opts into, edited in the drawer beside
 a preview of what the module renders right now (the only way to tell a

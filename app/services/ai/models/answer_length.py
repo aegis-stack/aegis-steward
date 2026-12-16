@@ -5,7 +5,8 @@ key here. People read faster than they listen, so calls default shorter.
 The ``RULE`` row closes every level (``prompts.length_section``): it is
 not a level an agent can take. The seeds fill a new table once, on
 its creation (``create_all`` or the migration that adds it); after that
-the rows are the only home of the text.
+the rows are the only home of the text. Without a database the seeds are
+what a length reads as (``SEEDED``).
 """
 
 from typing import Any

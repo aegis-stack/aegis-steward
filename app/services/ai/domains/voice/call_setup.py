@@ -104,7 +104,7 @@ def speaking(
 
 
 def speaks_as(model: str, voice: VoiceProfile | None, steers: list[str]) -> str:
-    """What a realtime ``model``, its engine steering ``steers``, speaks in,
+    """What a realtime ``model`` whose engine row steers ``steers`` speaks in,
     as one line (``speaking``)."""
     if voice is None:
         return "speaks in its own voice"

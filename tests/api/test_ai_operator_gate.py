@@ -8,8 +8,6 @@ user who is not an admin reaches none of it."""
 from fastapi.testclient import TestClient
 import pytest
 
-from app.core.config import settings
-
 # Without the auth service there is no admin to tell apart: the operator
 # is whoever reaches the app (``get_admin_reader``).
 # Without auth there is no session to read a user from: admins need sign-in.
@@ -29,10 +27,7 @@ ROUTES = [
 ]
 
 
-@pytest.fixture(autouse=True)
-def _auth_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "AUTH_ENABLED", True)
-    monkeypatch.setattr(settings, "ADMIN_USER_EMAILS", ["owner1@test.local"])
+pytestmark = pytest.mark.usefixtures("auth_on")
 
 
 @pytest.mark.parametrize(("method", "path"), ROUTES)

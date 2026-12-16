@@ -43,7 +43,7 @@ stop-prod: ## Stop the production-profile services
 	@echo "Stopping production services..."
 	@$(COMPOSE_PROD) --profile prod down --remove-orphans
 
-stop: ## Gracefully stop all services (and the Kokoro-FastAPI and Splash serve started)
+stop: ## Gracefully stop all services (and the host servers serve started)
 	@uv run python scripts/dev_tasks.py stop
 
 clean: ## Clean up project containers, networks, volumes, and images
@@ -154,6 +154,9 @@ health-probe: ## Health probe (exits 1 if unhealthy)
 
 bench-engines: ## Compare ASGI engines head to head (ARGS="--path /health/ -n 3000")
 	@uv run aegis-steward bench engines $(ARGS)
+
+footprint: ## Import footprint of each entrypoint, one fresh subprocess each (ARGS="app.entrypoints.scheduler")
+	@uv run python scripts/footprint.py $(ARGS)
 
 test: ## Run tests locally
 	@echo "Running tests..."
@@ -293,7 +296,7 @@ help: ## Show this help message
 	@echo
 	@echo "TIP: Use 'make refresh' when everything is broken!"
 
-.PHONY: app-icon build build-static lint-frontend format-frontend llama llama-unload splash kokoro mlx-audio serve serve-bg serve-prod stop-prod stop clean rebuild refresh restart logs logs-web logs-worker logs-redis logs-scheduler shell shell-worker ps redis-cli redis-stats redis-keys redis-reset health health-detailed health-json health-probe test test-verbose lint fix format typecheck check install deps-update clean-cache docs-serve docs-build migrate migrate-check migrate-history migrate-reset worker-test status help
+.PHONY: app-icon build build-static lint-frontend format-frontend llama llama-unload kokoro splash mlx-audio serve serve-bg serve-prod stop-prod stop clean rebuild refresh restart logs logs-web logs-worker logs-redis logs-scheduler shell shell-worker ps redis-cli redis-stats redis-keys redis-reset health health-detailed health-json health-probe footprint test test-verbose lint fix format typecheck check install deps-update clean-cache docs-serve docs-build migrate migrate-check migrate-history migrate-reset worker-test status help
 
 # Default target - show help
 .DEFAULT_GOAL := help

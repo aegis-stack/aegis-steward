@@ -65,6 +65,7 @@ if TYPE_CHECKING:
         existing_note,
         finance_agent_definitions,
         run_analyst_note,
+        snapshot_module_definition,
     )
     from app.services.finance.domains.detection.analyst.live_engines import (
         ENGINE_SEEDS,

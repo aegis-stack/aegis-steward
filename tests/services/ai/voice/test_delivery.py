@@ -22,7 +22,7 @@ from app.services.ai.domains.voice.delivery import (
     voiced,
     wording,
 )
-from app.services.ai.domains.voice.live_engines import GEMINI_LIVE, OPENAI_LIVE
+from app.services.ai.domains.voice.live_engines import GEMINI_LIVE
 from app.services.ai.models.voice import (
     VoiceAccent,
     VoicePace,
@@ -110,8 +110,8 @@ def test_a_profile_rides_its_choices_or_its_own_words() -> None:
     [
         (steers("gpt-4o-mini-tts"), True),
         (steers("gemini-3.8-flash-tts"), False),
-        # Live engines, as their rows say (``LiveEngine.steers``).
-        (OPENAI_LIVE, True),
+        # Gemini Live, as its row says (``LiveEngine.steers``): unlike
+        # Gemini's TTS, it steers an accent.
         (GEMINI_LIVE, True),
     ],
 )
@@ -124,6 +124,12 @@ def test_the_accent_is_said_only_to_a_model_that_steers_one(
     told = spoken_by(SimpleNamespace(TTS_DELIVERY=british), steering) or ""
 
     assert ("Accent: Standard British." in told) is accented
+
+
+def test_every_seeded_accent_has_its_locale() -> None:
+    """An accent without one would leave a live model on its own (en-US)."""
+    seeded = delivery.SEEDED_DIALS["accent"]
+    assert set(delivery.SEEDED_LOCALES) == {key for key, said in seeded.items() if said}
 
 
 async def test_a_new_table_starts_with_the_seeds(
@@ -153,12 +159,6 @@ async def test_an_accents_locale_is_its_rows_as_edited(
     assert delivery.locale(SimpleNamespace(TTS_DELIVERY={"accent": "british"})) == (
         "en-IE"
     )
-
-
-def test_every_seeded_accent_has_its_locale() -> None:
-    """An accent without one would leave a live model on its own (en-US)."""
-    seeded = delivery.SEEDED_DIALS["accent"]
-    assert set(delivery.SEEDED_LOCALES) == {key for key, said in seeded.items() if said}
 
 
 async def test_what_a_choice_says_is_its_rows_text_as_edited(
