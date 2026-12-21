@@ -9,6 +9,7 @@ from app.components.frontend.dashboard.cards.finance_card import FinanceCard
 from .database_card import DatabaseCard
 from .inference_card import InferenceCard
 from .ingress_card import IngressCard
+from .mcp_card import McpCard
 from .redis_card import RedisCard
 from .scheduler_card import SchedulerCard
 from .secrets_card import SecretsCard
@@ -27,6 +28,7 @@ __all__ = [
     "DatabaseCard",
     "IngressCard",
     "SecretsCard",
+    "McpCard",
     "InferenceCard",
     "RedisCard",
     "SchedulerCard",

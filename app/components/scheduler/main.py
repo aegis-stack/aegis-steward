@@ -6,6 +6,7 @@ own in ``app/services/<service>/scheduled_jobs.py``.
 """
 
 import asyncio
+from concurrent.futures import Future
 from datetime import UTC, datetime
 import logging
 from typing import Any
@@ -31,10 +32,9 @@ from app.core.log import logger
 from app.core.schedule import fire_service_job, service_jobs
 from app.services.scheduler.execution_log import (
     cancel_stale_running_rows,
-    prune_executions,
-    record_job_finished,
-    record_job_missed,
-    record_job_started,
+    job_finished,
+    job_missed,
+    job_started,
 )
 from app.services.scheduler.orphans import drop_unknown_persisted_jobs
 from app.services.system import activity
@@ -95,9 +95,10 @@ def _cleanup_stale_jobs() -> None:
 # 18, hourly on the hour, in the scheduler's timezone.
 INTERVAL_ANCHOR = datetime(2000, 1, 1)
 # Each job's run in flight, by job id, as the JobExecution row SUBMITTED
-# opened for it: closed by EXECUTED/ERROR, bound by ``scheduled_run``. One
-# per job (``max_instances=1``); one process, so no locking.
-_in_flight: dict[str, int] = {}
+# opens for it (its id once the history writer has written it): closed by
+# EXECUTED/ERROR, bound by ``scheduled_run``. One per job
+# (``max_instances=1``); one process, so no locking.
+_in_flight: dict[str, Future[int | None]] = {}
 
 
 async def scheduled_run(job_id: str) -> Any:
@@ -109,7 +110,8 @@ async def scheduled_run(job_id: str) -> Any:
     the run logs (the hand-off, naming the task) is read from the
     row (``run_log``).
     """
-    execution_id = _in_flight.get(job_id)
+    started = _in_flight.get(job_id)
+    execution_id = await asyncio.wrap_future(started) if started else None
     with run_log.bind_run(str(execution_id) if execution_id is not None else None):
         return await fire_service_job(job_id)
 
@@ -229,15 +231,13 @@ async def run_scheduler() -> None:
             # JobSubmissionEvent carries `scheduled_run_times` (a list).
             run_times = getattr(event, "scheduled_run_times", None)
             job = scheduler.get_job(event.job_id)
-            execution_id = record_job_started(
+            _in_flight[event.job_id] = job_started(
                 event.job_id,
                 job.name if job else event.job_id,
                 run_times[0] if run_times else None,
             )
-            if execution_id is not None:
-                _in_flight[event.job_id] = execution_id
             return
-        execution_id = _in_flight.pop(event.job_id, None)
+        started = _in_flight.pop(event.job_id, None)
         if event.code == EVENT_JOB_EXECUTED:
             activity.add_event(
                 component=ComponentName.SCHEDULER,
@@ -245,8 +245,7 @@ async def run_scheduler() -> None:
                 message=f"Job '{event.job_id}' completed",
                 status="success",
             )
-            record_job_finished(execution_id, event.job_id, success=True)
-            prune_executions(event.job_id)
+            job_finished(started, event.job_id, success=True)
         elif event.code == EVENT_JOB_ERROR:
             activity.add_event(
                 component=ComponentName.SCHEDULER,
@@ -255,14 +254,13 @@ async def run_scheduler() -> None:
                 status="error",
                 details=str(event.exception),
             )
-            record_job_finished(
-                execution_id,
+            job_finished(
+                started,
                 event.job_id,
                 success=False,
                 error=str(event.exception),
                 traceback=event.traceback,
             )
-            prune_executions(event.job_id)
         elif event.code == EVENT_JOB_MISSED:
             activity.add_event(
                 component=ComponentName.SCHEDULER,
@@ -271,7 +269,7 @@ async def run_scheduler() -> None:
                 status="warning",
                 details=f"scheduled_run={event.scheduled_run_time.isoformat()}",
             )
-            record_job_missed(event.job_id, event.scheduled_run_time)
+            job_missed(event.job_id, event.scheduled_run_time)
 
     try:
         scheduler.start()

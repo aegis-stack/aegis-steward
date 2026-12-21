@@ -1,0 +1,146 @@
+"""run_code over MCP: an outside model's script, run next to the data in the
+sandbox the chat agents' code mode uses, against the granted read tools
+only. Only what the script returns crosses back."""
+
+import json
+from typing import Any
+
+from fastmcp import Client, FastMCP
+from fastmcp.server.auth import AccessToken
+import pytest
+
+from app.components.mcp import server as mcp_server
+from app.components.mcp.server import build_server
+from app.core.config import settings
+from app.core.tools import register_tool
+from app.services.system import ui_mcp
+from tests.components.mcp_calls import Recorder
+
+ORDERS = {"A1": 1250, "B2": 4075}
+
+
+async def order(order_id: str) -> dict[str, Any]:
+    """An order's total, in cents."""
+    return {"order_id": order_id, "total_cents": ORDERS[order_id]}
+
+
+async def file_it(note: str) -> dict[str, Any]:
+    """File a note for approval."""
+    return {"status": "pending", "note": note}
+
+
+async def save(note: str) -> str:
+    """Save a note."""
+    return note
+
+
+async def peek() -> str:
+    """What only an admin sees in Overseer."""
+    return "logs"
+
+
+GRANT = ["order", "file_it", "save", "peek", "run_code"]
+
+
+@pytest.fixture
+def granted(clean_registry: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    register_tool("order", order, effect="read")
+    register_tool("file_it", file_it, effect="proposes")
+    register_tool("save", save, effect="writes")
+    register_tool("peek", peek, effect="read", admin=True)
+    monkeypatch.setattr(settings, "MCP_TOOLS", GRANT)
+
+
+async def _run(server: FastMCP, code: str) -> Any:
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "run_code", {"code": code}, raise_on_error=False
+        )
+    return result
+
+
+async def test_a_script_computes_next_to_the_data(granted: None) -> None:
+    code = "a = await order(order_id='A1')\nb = await order(order_id='B2')\na['total_cents'] + b['total_cents']"
+
+    result = await _run(build_server(GRANT), code)
+
+    assert not result.is_error
+    assert json.loads(result.content[0].text) == sum(ORDERS.values())
+
+
+async def test_nothing_that_writes_or_proposes_is_callable_inside(
+    granted: None,
+) -> None:
+    for code in ("await file_it(note='x')", "await save(note='x')"):
+        result = await _run(build_server(GRANT), code)
+
+        assert result.is_error, code
+
+
+async def test_a_script_reaches_no_admin_read_its_token_does_not(
+    granted: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A non-admin's token cannot call an admin read, so neither can its
+    script."""
+    token = AccessToken(
+        token="t",
+        client_id="c",
+        scopes=["read"],
+        claims={"user_id": 1, "acts_for": 1, "admin": False},
+    )
+    monkeypatch.setattr(mcp_server, "get_access_token", lambda: token)
+
+    result = await _run(build_server(GRANT), "await peek()")
+
+    assert result.is_error
+
+
+async def test_its_description_lists_the_reads_and_nothing_else(
+    granted: None,
+) -> None:
+    async with Client(build_server(GRANT)) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+
+    described = tools["run_code"].description or ""
+    assert "async def order(" in described
+    assert "file_it" not in described and "def save(" not in described
+    assert set(tools["run_code"].inputSchema["properties"]) == {"code"}
+    # Proposals stay their own tools, outside the sandbox; writes never come.
+    assert "file_it" in tools and "save" not in tools
+
+
+async def test_a_broken_script_says_why(granted: None) -> None:
+    result = await _run(build_server(GRANT), "await order(order_id=")
+
+    assert result.is_error
+    assert "error" in result.content[0].text.lower()
+
+
+async def test_it_is_a_read_on_the_record(granted: None) -> None:
+    calls = Recorder()
+    await _run(build_server(GRANT, record=calls), "1 + 1")
+
+    assert [(c.tool, c.effect, c.ok) for c in calls] == [("run_code", "read", True)]
+
+
+async def test_the_reads_a_script_made_ride_on_its_record(granted: None) -> None:
+    """What the client looked at, not only that it ran a script: each read
+    the script made inside the sandbox, in order, with its arguments and
+    what it got back."""
+    calls = Recorder()
+    code = "a = await order(order_id='A1')\nb = await order(order_id='B2')\n1"
+    await _run(build_server(GRANT, record=calls), code)
+
+    [run] = calls
+    assert [(s.tool, json.loads(s.args), s.ok) for s in run.steps] == [
+        ("order", {"order_id": "A1"}, True),
+        ("order", {"order_id": "B2"}, True),
+    ]
+    assert all(s.result_bytes > 0 for s in run.steps)
+    assert "B2" in (run.steps[1].response or "")
+
+
+def test_overseer_counts_it_as_served(granted: None) -> None:
+    served = {tool["name"]: tool["effect"] for tool in ui_mcp.grant()["served"]}
+
+    assert served["run_code"] == "read"

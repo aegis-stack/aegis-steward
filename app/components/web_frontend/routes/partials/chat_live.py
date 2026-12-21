@@ -28,7 +28,7 @@ import functools
 import json
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, WebSocket
+from fastapi import APIRouter, Depends, Query, WebSocket
 
 from app.components.backend.api.ai.service import ai_service
 from app.components.web_frontend import chat_surface as chat
@@ -59,9 +59,11 @@ WRAP_UP_SECONDS = 20.0
 # Until the page plays her opening, the caller goes on as silence: GPT-Live
 # answered an "um" heard before its greeting (2026-11-16), and the ring's
 # tail and her first words through the speakers, before echo cancelling
-# settles, took turns (2026-12-09). Heard past this however it went, so a
-# lost opening never leaves the call deaf; once she plays, a beat later.
-DEAF_UNTIL_OPENED_SECONDS = 15.0
+# settles, took turns (2026-12-09). It rings that long too, so a cold local
+# model reading the call and its voice warming up (past 15s, 2026-12-12)
+# is the ring, not dead air. Heard past this however it went, so a lost
+# opening never leaves the call deaf; once she plays, a beat later.
+DEAF_UNTIL_OPENED_SECONDS = 60.0
 HEARD_AFTER_ANSWER_SECONDS = 1.0
 
 # How a call the gate let through ended (``ChatSurface.on_call_end``): as
@@ -138,6 +140,7 @@ async def _carry(
     see: Callable[[ChatAttachment], Awaitable[str]] | None = None,
     *,
     as_app: bool,
+    opens: str | None = None,
 ) -> None:
     """The audio, both ways, until the page hangs up or the server ends
     the call (``stopped``); ``clock`` runs beside it (the longest call),
@@ -203,7 +206,7 @@ async def _carry(
     if clock:
         tasks.append(asyncio.create_task(clock(session)))
     try:
-        key, fields = opening(conversation)
+        key, fields = opening(conversation, opens)
         await say(session, key, as_app=as_app, **fields)
         if not as_app:  # GPT-Live is not local: a turn beside it costs no cache
             hold(conversation.id, session)
@@ -273,6 +276,7 @@ def live_router(
         owner_user_id: Annotated[int | None, Depends(get_optional_owner_user_id)],
         conversation_id: str | None = None,
         page: str | None = None,
+        opens: Annotated[str | None, Query(alias="opening")] = None,  # ``OPENINGS``
     ) -> None:
         """A call, for as long as the page holds the socket, on the page
         it names (``ChatSurface.pages``)."""
@@ -387,6 +391,7 @@ def live_router(
                                 else None,
                                 see,
                                 as_app=as_app,
+                                opens=opens,
                             ),
                             on_event=lambda event: tell(ws, event),
                             on_saved=saved,

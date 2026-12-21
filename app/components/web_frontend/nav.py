@@ -201,6 +201,7 @@ def section(key: str) -> Section:
 # one is for.
 SETTINGS_TABS: tuple[tuple[str, str, str], ...] = (
     ("connections", "Connections", ""),
+    ("apps", "Apps", "/apps"),
     ("categories", "Categories", "/categories"),
     ("payees", "Payees", "/payees"),
     ("institutions", "Institutions", "/institutions"),

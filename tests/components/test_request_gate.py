@@ -18,6 +18,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.components.backend.middleware import request_gate
 from app.components.backend.startup.finance_webhook_tunnel import PLAID_WEBHOOK_PATH
+from app.components.mcp.http import CONNECT
+from app.components.mcp.http import PATH as MCP_PATH
 from app.core.config import settings
 from app.core.security import create_access_token
 from app.integrations.main import create_integrated_app
@@ -87,6 +89,12 @@ def test_the_public_list_is_the_way_in_and_nothing_else() -> None:
     assert request_gate.is_public("/static/css/app.css")
     assert request_gate.is_public("/health/")
     assert request_gate.is_public(PLAID_WEBHOOK_PATH)
+    assert request_gate.is_public(MCP_PATH)
+    assert request_gate.is_public(f"{MCP_PATH}/")
+    assert not request_gate.is_public(f"{MCP_PATH}x")
+    assert request_gate.is_public(f"/.well-known/oauth-protected-resource{MCP_PATH}/")
+    assert request_gate.is_public(f"/.well-known/oauth-authorization-server{MCP_PATH}")
+    assert not request_gate.is_public(f"{CONNECT}/1")
     assert not request_gate.is_public("/health/detailed")
     assert not request_gate.is_public("/api/v1/auth/register")
     assert not request_gate.is_public("/register")

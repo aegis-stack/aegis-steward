@@ -4,8 +4,9 @@ Inspect and smoke-test the database-driven agent registry: list agents,
 show one agent's full definition, run a single test turn through the
 agent loader against the configured model, change an agent's system
 prompt (``agents prompt``), which records why, and grant or revoke its
-tools and context modules (``agents grant``, ``agents revoke``). The context-modules commands
-inspect the reusable context blocks agents opt into.
+tools and context modules (``agents grant``, ``agents revoke``). The
+context-modules commands inspect the reusable context blocks agents opt
+into.
 """
 
 from collections.abc import Iterator
@@ -111,11 +112,11 @@ async def _run_test_turn(slug: str, message: str) -> tuple[AgentConfig, str]:
     """One turn the way chat runs it: the agent's tools, memory and code
     mode, usage recorded - in a conversation of its own, deleted after. A
     bare model call on the prompt alone tested another agent."""
-    from app.core.config import settings
-    from app.services.ai.service import AIService, resolve_agent
+    from app.cli.ai.shared import cli_ai_service
+    from app.services.ai.service import resolve_agent
 
     config = await resolve_agent(slug)
-    service = AIService(settings)
+    service = await cli_ai_service()
     reply = await service.chat(message, agent_slug=slug, surface="agents-test")
     if conversation_id := reply.metadata.get("conversation_id"):
         await service.conversation_manager.delete_conversation(conversation_id)

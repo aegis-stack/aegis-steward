@@ -296,7 +296,7 @@ EXAMPLES: dict[str, dict[str, str]] = {
     },
     "feedback": {
         "page_progress": """
-            {# Mounted once by the shell (base.html, interactive_body). #}
+            {# Mounted once by the shell (interactive_body). #}
             {{ page_progress() }}""",
         "loading_note": """
             {# Replaced by the section's first live frame; the bar runs until then. #}

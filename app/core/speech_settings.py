@@ -51,6 +51,22 @@ class InferenceEngineSettings(BaseSettings):
     # by the local sync), up to what it was trained for; 0 leaves Ollama's
     # own (by memory: 32k on a 48 GiB Mac, whatever the model holds).
     OLLAMA_CONTEXT: int = 0
+    # Splash, on the host alone (it runs on Metal: no container). Its own
+    # default port, 8000, is the app's.
+    SPLASH_BASE_URL: str = "http://host.docker.internal:8095"
+    # What ``make splash`` serves: a Hugging Face ``owner/repo[:variant]``,
+    # downloaded at the first start (this one: 20 GB), and any further
+    # ``splash serve`` flags. Its weights are freed after 10 idle minutes
+    # unless told otherwise (``--idle-release``).
+    SPLASH_MODEL: str = "mlx-community/Qwen4-35B-A3B-4bit"
+    SPLASH_ARGS: str = ""
+    # The window chat sizes its history to, up to what Splash holds (a
+    # million tokens of Qwen4); 0 is all of it.
+    SPLASH_CONTEXT: int = 131072
+    # The most a reply may think before it answers, in tokens; -1 leaves it
+    # to the model. Uncapped, one turn in seven of a long chat thought
+    # until the reply limit and answered nothing (Qwen4, 2026-12-06).
+    SPLASH_THINKING_TOKENS: int = 512
     LLAMACPP_BASE_URL: str = "http://host.docker.internal:8080"  # on the host
     # The host port ``make serve`` published its container on (``.env.ports``).
     LLAMACPP_HOST_PORT: int | None = None

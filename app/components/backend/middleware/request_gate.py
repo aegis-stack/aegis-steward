@@ -5,9 +5,10 @@ socket) and a mount (Flet, the static files) pass the same check as a
 route; tests/components/test_request_gate.py walks every route the app
 serves, so one added later cannot skip it. Public is ``PUBLIC_PATHS`` and
 ``PUBLIC_PREFIXES``: sign-in, its session renewal, the static files the
-sign-in page loads, bare ``/health/`` and Plaid's webhook (verified by its
-own signature). Signed out, a page goes to sign-in and back, anything else
-is a 401 (htmx's is renewed by auth.js) and a socket is closed.
+sign-in page loads, bare ``/health/``, Plaid's webhook (verified by its
+own signature), ``/mcp`` (an agent's MCP token, checked by MCP itself)
+and how an agent finds where to sign in to it (``DISCOVERY``). Signed out,
+a page goes to sign-in and back, anything else is a 401 (htmx's is renewed by auth.js) and a socket is closed.
 
 It also refuses a cross-site write before anything else, sign-in included:
 an unsafe method, or a socket, whose ``Sec-Fetch-Site`` or ``Origin`` says
@@ -34,6 +35,8 @@ from app.components.backend.startup.finance_webhook_tunnel import (
     PLAID_WEBHOOK_PATH,
     tunnel_metrics_url,
 )
+from app.components.mcp.http import DISCOVERY
+from app.components.mcp.http import PATH as MCP_PATH
 from app.core.config import settings
 from app.core.db import get_async_db
 from app.core.security import SESSION_COOKIE
@@ -56,9 +59,11 @@ PUBLIC_PATHS = frozenset(
         "/health",
         "/health/",
         PLAID_WEBHOOK_PATH,
+        MCP_PATH,
+        *DISCOVERY,
     }
 )
-PUBLIC_PREFIXES = ("/static/",)
+PUBLIC_PREFIXES = ("/static/", f"{MCP_PATH}/")
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 # The dev overlay's Plaid tunnel forwards the public hostname it was given.

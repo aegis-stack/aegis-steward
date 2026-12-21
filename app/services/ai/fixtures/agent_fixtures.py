@@ -43,6 +43,7 @@ load_tools()
 
 __all__ = [
     "DEFAULT_AGENT_SLUG",
+    "NO_CHAT_GRANTS",
     "built_in_agents",
     "default_agent_definition",
     "load_agent_fixtures",
@@ -93,7 +94,7 @@ def default_agent_definition(
 
 # What a batch agent (sentiment, summarizer, reviewer) leaves off the
 # chat's seed: no memory, knowledge, tools or code.
-_NO_CHAT_GRANTS: dict[str, Any] = {
+NO_CHAT_GRANTS: dict[str, Any] = {
     "context_modules": [],
     "knowledge_base_ids": [],
     "tools": [],
@@ -113,7 +114,7 @@ def sentiment_agent_definition() -> dict[str, Any]:
         "system_prompt": SENTIMENT_SYSTEM_PROMPT,
         "temperature": SENTIMENT_TEMPERATURE,
         "max_tokens": SENTIMENT_MAX_TOKENS,
-        **_NO_CHAT_GRANTS,
+        **NO_CHAT_GRANTS,
     }
 
 
@@ -132,7 +133,7 @@ def summarizer_agent_definition() -> dict[str, Any]:
         "system_prompt": SUMMARY_PROMPT,
         "temperature": 0.2,
         "max_tokens": 1000,
-        **_NO_CHAT_GRANTS,
+        **NO_CHAT_GRANTS,
     }
 
 
@@ -147,7 +148,7 @@ def reviewer_agent_definition() -> dict[str, Any]:
         "category": "analysis",
         "system_prompt": reviewer_prompt(default_agent_config().system_prompt),
         "max_tokens": 8000,
-        **_NO_CHAT_GRANTS,
+        **NO_CHAT_GRANTS,
     }
 
 

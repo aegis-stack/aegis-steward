@@ -1,0 +1,246 @@
+"""Overseer > MCP: the tools an outside assistant is served (and each
+granted one it is not, with why), how to connect one, and what each
+client did."""
+
+from collections.abc import Generator
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import pytest
+
+from app.components.web_frontend import overseer_mcp
+from app.core.config import settings
+from app.core.tools import load_tools, register_tool
+from app.services.system.models import ComponentStatus, ComponentStatusType
+from tests.web.dom import one, select, text
+from tests.web.overseer import on_session, sign_in, status_with
+
+PAGE = "/overseer/components/mcp"
+MCP = ComponentStatus(
+    name="mcp",
+    status=ComponentStatusType.HEALTHY,
+    message="1 tool served",
+    metadata={"served": 1, "dropped": 2},
+)
+
+
+async def lookup(order_id: str) -> dict[str, Any]:
+    """Look up an order by id."""
+    return {"order_id": order_id}
+
+
+async def save(note: str) -> str:
+    """Save a note."""
+    return note
+
+
+@pytest.fixture
+def loaded() -> None:
+    load_tools()
+
+
+@pytest.fixture
+def signed_in(
+    loaded: None,
+    clean_registry: None,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Generator[TestClient]:
+    register_tool("lookup", lookup, effect="read")
+    register_tool("save", save, effect="writes")
+    monkeypatch.setattr(settings, "MCP_TOOLS", ["lookup", "save", "gone"])
+    sign_in(app, monkeypatch, status_with(MCP))
+    with TestClient(app) as client:
+        yield client
+
+
+def _html(client: TestClient, section: str = "") -> str:
+    response = client.get(PAGE + (f"/{section}" if section else ""))
+    assert response.status_code == 200, response.text
+    return response.text
+
+
+def test_the_overview_shows_what_a_client_is_and_is_not_served(
+    signed_in: TestClient,
+) -> None:
+    html = _html(signed_in)
+
+    served = text(one(html, "#mcp-served"))
+    dropped = text(one(html, "#mcp-dropped"))
+    assert "lookup" in served and "save" not in served
+    # The effect is a badge, never the cell's raw dict.
+    assert "read" in served and "'tone'" not in served
+    assert "Writes are never served" in dropped
+    assert "No tool by that name" in dropped
+    assert f"{settings.PROJECT_NAME} mcp" in text(one(html, "#mcp-connect"))
+
+
+def test_activity_shows_each_client(
+    signed_in: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.components.mcp import activity
+
+    when = datetime(2026, 10, 5, 9, 30, tzinfo=UTC)
+
+    async def by_client() -> list[activity.ClientActivity]:
+        return [
+            activity.ClientActivity(
+                client="claude-code",
+                calls=3,
+                reads=2,
+                proposals=1,
+                failed=0,
+                last_at=when,
+            )
+        ]
+
+    async def recent(*, limit: int = 50) -> list[Any]:
+        return [
+            activity.McpToolCall(
+                id=1,
+                called_at=when,
+                client="claude-code",
+                tool="lookup",
+                effect="read",
+                ok=True,
+                duration_ms=12,
+                result_bytes=90,
+            )
+        ]
+
+    monkeypatch.setattr(activity, "by_client", by_client)
+    monkeypatch.setattr(activity, "recent", recent)
+
+    html = _html(signed_in, "activity")
+
+    clients = text(one(html, "#mcp-clients"))
+    assert "claude-code" in clients and "3" in clients
+    calls = text(one(html, "#mcp-calls"))
+    assert "lookup" in calls and "OK" in calls and "'tone'" not in calls
+    # Its detail is read when the row is opened, not with the page.
+    one(html, f'#mcp-calls [hx-get="{overseer_mcp.PARTIALS}/calls/1"]')
+
+
+def test_a_calls_detail_is_read_when_its_row_opens(
+    signed_in: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.system import ui_mcp
+
+    async def call_detail(call_id: int) -> dict[str, Any] | None:
+        if call_id != 7:
+            return None
+        return {
+            "args": '{\n  "order_id": "A1"\n}',
+            "args_lang": "json",
+            "response": None,
+            "response_lang": None,
+            "error": None,
+            "facts": [("Token", "laptop")],
+        }
+
+    monkeypatch.setattr(ui_mcp, "call_detail", call_detail)
+
+    found = signed_in.get(f"{overseer_mcp.PARTIALS}/calls/7")
+
+    assert found.status_code == 200
+    one(found.text, ".highlight")
+    assert "Not recorded" in text(one(found.text, "[data-call-detail]"))
+    assert signed_in.get(f"{overseer_mcp.PARTIALS}/calls/8").status_code == 404
+
+
+REQUEST_SESSION = object()
+TOKENS = "/partials/overseer/mcp/tokens"
+VIEWER = 1
+
+
+@pytest.fixture
+def made(
+    signed_in: TestClient, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> list[tuple[int | None, str, str]]:
+    """The viewer's tokens, kept in a list; each made one is (user, name, scope)."""
+    from datetime import UTC, datetime
+
+    from app.components.mcp import tokens
+    from app.components.mcp.models.tokens import McpToken
+
+    when = datetime(2026, 10, 5, 9, 30, tzinfo=UTC)
+    calls: list[tuple[int | None, str, str]] = []
+    row = McpToken(
+        id=7,
+        user_id=VIEWER,
+        name="laptop",
+        scope="read",
+        token_hash="h",
+        hint="mcp_abcd",
+        created_at=when,
+    )
+
+    async def live(db: Any, user_id: int | None) -> list[McpToken]:
+        assert db is REQUEST_SESSION and user_id == VIEWER
+        return [row]
+
+    async def held(db: Any, token_id: int, user_id: int | None) -> McpToken | None:
+        assert db is REQUEST_SESSION and user_id == VIEWER
+        return row if token_id == row.id else None
+
+    async def create(db: Any, user_id: int | None, name: str, scope: str) -> Any:
+        assert db is REQUEST_SESSION
+        if scope not in tokens.SCOPES:
+            raise ValueError(f"Unknown scope {scope!r}")
+        calls.append((user_id, name, scope))
+        return row, "mcp_the-value-shown-once"
+
+    on_session(app, REQUEST_SESSION)
+    monkeypatch.setattr(tokens, "live", live)
+    monkeypatch.setattr(tokens, "held", held)
+    monkeypatch.setattr(tokens, "create", create)
+    return calls
+
+
+def test_tokens_lists_the_viewers_tokens_never_their_values(
+    signed_in: TestClient, made: list[tuple[int | None, str, str]]
+) -> None:
+    html = _html(signed_in, "tokens")
+
+    listed = text(one(html, "#mcp-tokens"))
+    assert "laptop" in listed and "mcp_abcd..." in listed and "Read" in listed
+    assert one(html, f'button[hx-get="{TOKENS}/new"]') is not None
+    assert one(html, f'button[hx-get="{TOKENS}/7/revoke"]') is not None
+
+
+def test_a_new_token_is_shown_once(
+    signed_in: TestClient, made: list[tuple[int | None, str, str]]
+) -> None:
+    form = signed_in.get(f"{TOKENS}/new")
+    assert one(form.text, "form").get("hx-post") == TOKENS
+
+    shown = signed_in.post(TOKENS, data={"name": "laptop", "scope": "propose"})
+
+    assert shown.status_code == 200, shown.text
+    assert made == [(VIEWER, "laptop", "propose")]
+    assert "mcp_the-value-shown-once" in text(one(shown.text, "#mcp-token-value"))
+    done = next(b for b in select(shown.text, "button") if text(b) == "Done")
+    assert done.get("@click") == "$el.closest('dialog').close()"  # not escaped
+
+
+def test_an_unknown_scope_re_renders_the_form(
+    signed_in: TestClient, made: list[tuple[int | None, str, str]]
+) -> None:
+    shown = signed_in.post(TOKENS, data={"name": "laptop", "scope": "admin"})
+
+    assert shown.status_code == 422
+    assert one(shown.text, "form") is not None and made == []
+
+
+def test_revoking_asks_then_calls_the_api(
+    signed_in: TestClient, made: list[tuple[int | None, str, str]]
+) -> None:
+    confirm = signed_in.get(f"{TOKENS}/7/revoke")
+
+    button = one(confirm.text, "button[data-api-done]")
+    assert button.get("hx-delete") == "/api/v1/mcp/tokens/7"
+    assert "laptop" in text(one(confirm.text, "p"))
+    assert signed_in.get(f"{TOKENS}/99/revoke").status_code == 404

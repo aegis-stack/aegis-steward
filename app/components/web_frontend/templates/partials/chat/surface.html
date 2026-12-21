@@ -81,7 +81,7 @@
               placeholder="Message {{ assistant }}"
               @keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); if (text.trim() || staged) $el.form.requestSubmit() }"
               @input="$el.style.height = 'auto'; $el.style.height = $el.scrollHeight + 'px'"
-              class="{{ control("textarea") }} flex-1 resize-none max-h-40 leading-relaxed min-h-0 py-3"></textarea>
+              class="{{ control("textarea") }} flex-1 min-w-40 resize-none max-h-40 leading-relaxed min-h-0 py-1 placeholder:truncate"></textarea>
     <label class="{{ button_classes('default') }} cursor-pointer" title="Attach {{ composer.kinds }}">
       <input type="file" id="chat-attach" accept="{{ composer.types|join(',') }}" multiple class="sr-only" aria-label="Attach {{ composer.kinds }}">
       {{ icon("paperclip", "w-4 h-4") }}
@@ -107,6 +107,12 @@
     <a href="{{ chat_path }}/stage" data-stage-link class="{{ button_classes('default') }}" title="Talk on the stage" aria-label="Talk on the stage">
       {{ icon("zoom-in", "w-4 h-4") }}
     </a>
+    {% if builds %}
+    {# A new stack, built on the stage with her (BM-05): a new call. #}
+    <a href="{{ chat_path }}/stage?opening=build" data-build-stack class="{{ button_classes('default') }}" title="Build a stack" aria-label="Build a stack">
+      {{ icon("squares-2x2", "w-4 h-4") }}
+    </a>
+    {% endif %}
     {% endif %}
     <button type="button" id="chat-stop" hidden class="{{ button_classes('default') }}" aria-label="Stop">Stop</button>
     <button type="submit" id="chat-send" class="{{ button_classes('primary') }}" aria-label="Send" :disabled="!text.trim() && !staged">Send</button>

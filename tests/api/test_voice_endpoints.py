@@ -13,6 +13,7 @@ from app.services.ai.domains.voice import (
     STTProvider,
     TTSProvider,
 )
+from tests._audit import as_admin
 from tests._voice_errors import AnsweredError
 
 
@@ -740,6 +741,21 @@ class TestVoiceChatCarriesTheTurn:
         assert kwargs["surface"] == "support"
         assert kwargs["transcription_hint"] == "Illiana"
 
+    @pytest.mark.usefixtures("sign_in_off")
+    def test_a_spent_token_budget_says_what_to_change(self, client: TestClient) -> None:
+        from app.services.ai.service import TokenLimitExhaustedError
+
+        service = MagicMock()
+        service.voice_chat = AsyncMock(side_effect=TokenLimitExhaustedError(limit=4906))
+        with patch("app.components.backend.api.ai.speech.ai_service", service):
+            response = client.post(
+                "/api/v1/ai/voice-chat",
+                files={"audio": ("a.webm", b"x", "audio/webm")},
+            )
+
+        assert response.status_code == 502
+        assert "Max Tokens" in response.json()["detail"]
+
 
 class TestOverview:
     """What the stack's voice uses and every model and voice there is, as
@@ -823,6 +839,7 @@ def test_every_profile_is_listed_at_a_glance(client: TestClient) -> None:
 @pytest.mark.queryspy(allow_n_plus_one=True)  # three requests in turn
 def test_a_profile_is_duplicated_under_its_own_name(client: TestClient) -> None:
     pytest.importorskip("app.services.ai.domains.voice.design")
+    as_admin(client)
     [first, *_] = client.get("/api/v1/voice/design/profiles").json()
 
     response = client.post(f"/api/v1/voice/design/profiles/{first['id']}/duplicate")
