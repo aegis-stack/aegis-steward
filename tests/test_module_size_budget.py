@@ -66,6 +66,7 @@ BUDGET: dict[str, int] = {
     # template's own growth in shared modules, recorded rather than split
     # so the next update merges cleanly.
     "components/web_frontend/rendering.py": 646,  # template: status_cell sub, chips, guest sign-in
+    "core/series.py": 501,  # template
     "core/config.py": 834,  # #481 upload caps, #482 encryption-key guard, #486 code mode limits, #479 hosts + auth-off guard, #488 Traefik API, deploy DOMAIN, #508 push key, #519 off-site backup, template: mail settings, db activity retention
 }
 

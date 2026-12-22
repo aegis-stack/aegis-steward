@@ -7,13 +7,16 @@ never waits on the network (DB hit serves, miss schedules a background
 fill and returns nothing).
 """
 
+import asyncio
 import base64
 from datetime import timedelta
+import socket
 
 import httpx
 import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.core import safe_fetch
 from app.core.time import utcnow
 from app.services.finance.domains.ledger import merchant_icon
 from app.services.finance.domains.ledger.merchant_icon import merchant_icon_domain
@@ -176,6 +179,23 @@ class TestIconStore:
         assert icons == {"Netflix": "xyz789"}
         assert calls == []
 
+    async def test_an_unanswered_key_is_asked_again_later_not_every_page(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def no_network(domains: list[str]) -> dict[str, str | None]:
+            return {}
+
+        monkeypatch.setattr(merchant_icon, "_fetch_domains", no_network)
+        monkeypatch.setattr(merchant_icon, "_UNANSWERED_RETRY_SECONDS", 0.02)
+        merchant_icon._IN_FLIGHT.add("offline.com")
+
+        await merchant_icon._fill_icons(["offline.com"])
+
+        assert "offline.com" not in merchant_icon._CACHE
+        assert merchant_icon._IN_FLIGHT == {"offline.com"}
+        await asyncio.sleep(0.05)
+        assert merchant_icon._IN_FLIGHT == set()
+
     async def test_fill_refreshes_an_expired_negative_row(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -227,6 +247,18 @@ class TestLogoFetchStaysPublic:
 
         assert await merchant_icon._fetch_domains([self.LOGO]) == {self.LOGO: None}
         assert len(sent) == 1
+
+    async def test_no_network_is_no_answer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Stored as a miss, a payee seen offline had no logo for a week."""
+
+        async def down(host: str, port: int) -> list[str]:
+            raise socket.gaierror("no network")
+
+        monkeypatch.setattr(safe_fetch, "_resolve", down)
+
+        assert await merchant_icon._fetch_domains([self.LOGO, "netflix.com"]) == {}
 
     async def test_a_public_logo_is_stored(
         self, monkeypatch: pytest.MonkeyPatch

@@ -29,6 +29,7 @@ from app.services.ai.domains.chat.attachments import (
     build_user_content,
 )
 from app.services.ai.domains.chat.cards import attach_cards, card_stage
+from app.services.ai.domains.chat.chat_kit.agent import turn_limits
 from app.services.ai.domains.chat.readings import merge_staged_readings, reading_stage
 from app.services.ai.domains.chat.user_memory import memory_user
 from app.services.ai.domains.llm.providers import ProviderNotInstalledError
@@ -119,6 +120,7 @@ class StreamingMixin(ChatMixin):
         instructions: str | None = None,
         hand_over: bool = True,
         heard: bool = False,
+        shown: bool = False,
         lifted: LiftedTurn | None = None,
     ) -> AsyncIterator[StreamingMessage]:
         """Stream a chat message with real-time response generation.
@@ -137,6 +139,7 @@ class StreamingMixin(ChatMixin):
             hand_over: Whether naming ``agent_slug`` hands the conversation
                 to it (``held_agent``); a live call's look does not
             heard: Said aloud (``AgentConfig.heard``)
+            shown: Its cards are seen as it is said (``card_stage``)
             lifted: The turn its way in lifted before it (``lift_turn``),
                 in a session of its own: none is held across the answer
 
@@ -214,11 +217,12 @@ class StreamingMixin(ChatMixin):
                     admin=admin,
                 ),
                 reading_stage() as staged_readings,
-                card_stage() as drawn_cards,
+                card_stage(heard and shown) as drawn_cards,
                 script_reads(sandboxed_tools(agent_config)) as reads,
             ):
                 async with agent.run_stream_events(
-                    build_user_content(conversation_context, attachments)
+                    build_user_content(conversation_context, attachments),
+                    usage_limits=turn_limits(agent_config.code_mode),
                 ) as events:
                     async for event in interleave(events, reads):
                         turn_clock.observe(event)

@@ -18,8 +18,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.components.backend.middleware import request_gate
 from app.components.backend.startup.finance_webhook_tunnel import PLAID_WEBHOOK_PATH
-from app.components.mcp.http import CONNECT
 from app.components.mcp.http import PATH as MCP_PATH
+from app.components.mcp.oauth import CONNECT
 from app.core.config import settings
 from app.core.security import create_access_token
 from app.integrations.main import create_integrated_app
@@ -58,7 +58,7 @@ def test_every_route_refuses_a_signed_out_request(
             path = _concrete(route.path)
             if request_gate.is_public(path):
                 continue
-            for method in route.methods:
+            for method in route.methods or ():
                 if not _refused(signed_out.request(method, path)):
                     let_in.append(f"{method} {path}")
         elif isinstance(route, APIWebSocketRoute):

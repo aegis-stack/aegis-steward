@@ -24,7 +24,11 @@ def _windows(shown: dict[str, Any]) -> tuple[int, int]:
     was trained for, each 0 where unsaid."""
     own = re.search(r"^num_ctx\s+(\S+)", shown.get("parameters") or "", re.M)
     most = next(
-        (v for k, v in (shown.get("model_info") or {}).items() if k.endswith(".context_length")),
+        (
+            v
+            for k, v in (shown.get("model_info") or {}).items()
+            if k.endswith(".context_length")
+        ),
         0,
     )
     return int(float(own[1])) if own else 0, int(most)
@@ -101,9 +105,7 @@ class OllamaEngine(BaseInferenceEngine):
         one Ollama will not describe as listed."""
         async with self._client(60.0) as client:
             shown = await self._shows(client, [m.name for m in models])
-        return [
-            _described(m, shown[m.name]) if m.name in shown else m for m in models
-        ]
+        return [_described(m, shown[m.name]) if m.name in shown else m for m in models]
 
     async def _shows(
         self, client: httpx.AsyncClient, names: list[str]

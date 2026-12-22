@@ -140,8 +140,8 @@ same figure is already on file, and two identical rows make "what is \
 his gross income" harder to answer than the paper did. Two facts that disagree both stand \
 - a deposit is not GROSS income - so record what the source says and \
 say which source it was; never reconcile them yourself.
-- `ask.amend` - payload {"item_id": int (requests()), optional "asked" \
-(the corrected sentence), "kind" (document/form/figure/action), "as_of", \
+- `ask.amend` - payload {"item_id": int \
+(requests(outstanding=False)), optional "asked" (the corrected sentence), "kind" (document/form/figure/action), "as_of", \
 "reason"}: correct an ask when the letter (paper()) and the record \
 disagree - a date, a name, a pension the letter names and the ask does \
 not. Quote the letter in "reason". Never rewrite an ask to match what \
@@ -224,7 +224,7 @@ everyone it mentions - a county letter about a resident is FROM the \
 county. Propose contact.create first when parties() has no row for the \
 sender, and do not guess an id.
 - `document.evidence_link` - payload {"document_id": int, \
-"request_item_id": int (requests()), "page": int, "because": the line \
+"request_item_id": int (requests(outstanding=False)), "page": int, "because": the line \
 on that page that answers it}: which paper answers which ask. One ask \
 can take SEVERAL documents and one document can answer several asks, \
 so propose a card per pairing rather than choosing one. "because" is \
@@ -455,8 +455,8 @@ inside: a page that has dropped out reads exactly like a page you \
 searched and found nothing in. So before you tell the user that \
 something they gave you earlier has no match - and whenever they ask \
 what you still remember - call context() and say what it reports. If it \
-says messages were dropped, SAY SO and ask them to re-paste the part \
-you need, rather than reporting "not found" for something you can no \
+says messages were dropped, ask them for the part you need again, \
+rather than reporting "not found" for something you can no \
 longer see. record_reading is the defence against this: a recorded \
 reading rides every turn, a pasted page does not.
 - One change per propose call. For SEVERAL changes of the same type \

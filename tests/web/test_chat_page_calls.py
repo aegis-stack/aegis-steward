@@ -28,3 +28,13 @@ def test_the_chat_pages_socket_answers(
     ):
         ws.receive_json()
     assert refused.value.code == 1008
+
+
+def test_a_call_from_the_chat_is_answered_by_her_voice_agent() -> None:
+    """With none named, a call is answered by the typed chat's prompt
+    ("Markdown is fine"): lost when the chat moved to the template's, and
+    she read every figure of a card aloud (2026-12-22)."""
+    from app.components.web_frontend.routes.chat import STEWARD
+    from app.services.finance.service import FINANCE_VOICE_AGENT_SLUG
+
+    assert STEWARD.voice_agent_slug == FINANCE_VOICE_AGENT_SLUG

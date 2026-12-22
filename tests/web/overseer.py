@@ -8,18 +8,19 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 import pytest
 
 from app.components.backend.middleware import request_gate
 from app.components.web_frontend import overseer_nav, overseer_sections
 from app.components.web_frontend.routes import overseer
+from app.core.app_routes import api_routes
 from app.core.config import settings
 from app.core.constants import ComponentName
 from app.models.user import User
 from app.services.auth.deps import get_current_active_user, get_optional_user
 from app.services.system.models import ComponentStatus, SystemStatus
+from tests._routes import filled_path
 
 PREFIXES = ("/overseer", "/partials/overseer")
 
@@ -64,14 +65,10 @@ def page_html(client: TestClient, path: str) -> str:
 def overseer_calls(app: FastAPI) -> list[tuple[str, str]]:
     """Every (method, path) under Overseer, path parameters filled in."""
     calls = []
-    for route in app.routes:
-        if not isinstance(route, APIRoute) or not route.path.startswith(PREFIXES):
+    for route in api_routes(app.routes):
+        if not route.path.startswith(PREFIXES):
             continue
-        path = route.path
-        for name in route.param_convertors:
-            path = path.replace("{" + name + ":path}", "x").replace(
-                "{" + name + "}", "1"
-            )
+        path = filled_path(route)
         calls.extend((method, path) for method in sorted(route.methods))
     return calls
 

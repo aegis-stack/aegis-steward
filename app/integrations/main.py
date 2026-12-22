@@ -121,7 +121,7 @@ def create_integrated_app() -> FastAPI:
     # MCP over HTTP, token required (its lifespan runs from the backend's
     # hooks). Mounted before the pages so no page route answers for it.
     app.mount(MCP_PATH, mount_mcp_app())
-    # How a client given only the URL finds where to sign in to it.
+    # How a client given only the URL finds where to sign in.
     app.router.routes.extend(mcp_discovery())
     # Server-rendered pages at /. Registered as routes rather than a mount so
     # API paths (/health, /docs) keep resolving; Flet still owns /dashboard.

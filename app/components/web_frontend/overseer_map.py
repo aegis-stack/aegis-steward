@@ -49,6 +49,36 @@ ACROSS_FILL = 0.55
 HINT_ROOM = 88
 
 
+def around(
+    here: dict[str, Any],
+    left: list[dict[str, Any]],
+    right: list[dict[str, Any]],
+    *,
+    lines: dict[str, dict[str, str]] | None = None,
+    target: str = MAIN,
+) -> dict[str, Any]:
+    """One node with what points at it on the ``left`` and what it points
+    at on the ``right``, across (``layout``): one on both sides is drawn
+    once, on the right; ``lines`` tones a line or says why on hover, by
+    the key of the node at its other end."""
+    key, both = here["key"], {n["key"] for n in right}
+    left = [n for n in left if n["key"] not in both]
+    links = {n["key"]: (n["key"], key) for n in left}
+    links |= {n["key"]: (key, n["key"]) for n in right}
+    shape = topology.Shape(
+        tiers=[[n["key"] for n in tier] for tier in (left, [here], right) if tier],
+        links=list(links.values()),
+        hosted=[],
+    )
+    return layout(
+        [*left, here, *right],
+        shape,
+        across=True,
+        target=target,
+        tones={links[other]: said for other, said in (lines or {}).items()},
+    )
+
+
 def layout(
     stack: list[dict[str, Any]],
     shape: topology.Shape | None = None,
@@ -366,7 +396,11 @@ def _tall(item: dict[str, Any], compact: bool) -> bool:
 
 
 def _height(item: dict[str, Any], base: int, compact: bool) -> int:
-    return SHAPE_HEIGHT if _tall(item, compact) else base
+    """A part's height: data in its own shape, one marked ``small`` (a
+    stack card's services) as a compact node, the rest ``base``."""
+    if _tall(item, compact):
+        return SHAPE_HEIGHT
+    return COMPACT_HEIGHT if item.get("small") else base
 
 
 def overlaid(item: dict[str, Any], tone: str) -> dict[str, str]:

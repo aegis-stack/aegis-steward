@@ -52,19 +52,6 @@ def app() -> Generator[FastAPI]:
 
 
 @pytest.fixture(autouse=True)
-def _no_icon_fetches(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pages resolve payee icons from memory and the table only; the
-    background fill would otherwise reach the favicon service for real
-    on a networked runner and hand a test payee an icon it never seeded
-    (CI did exactly this for "market.com"). An empty cache per test keeps
-    one test's seeded icon out of the next."""
-    from app.services.finance.domains.ledger import merchant_icon
-
-    monkeypatch.setattr(merchant_icon, "_CACHE", {})
-    monkeypatch.setattr(merchant_icon, "_schedule_fill", lambda domains: None)
-
-
-@pytest.fixture(autouse=True)
 def _bind_session(app: FastAPI, async_db_session: AsyncSession) -> Generator[None]:
     # Set per test: the root conftest clears every override around each test
     # (``_clear_dependency_overrides``), this module's app included.

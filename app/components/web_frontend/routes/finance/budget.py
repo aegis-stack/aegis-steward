@@ -440,7 +440,7 @@ async def restore_suggestion(
 async def accept_suggestion(
     request: Request,
     category_id: int,
-    amount: Annotated[str, Form()],
+    amount: Annotated[str, Form()] = "",
     service: FinanceService = Depends(get_finance_service),
     owner_user_id: int | None = Depends(get_owner_user_id),
 ) -> Response:

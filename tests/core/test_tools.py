@@ -130,8 +130,10 @@ EXPECTED_EFFECTS = {
     # Overseer's kept requests, named apart from matters' requests.
     "server_requests": "read",
     "ontology": "read",
-    # Making a new stack: the generator's menu and its check of a selection.
+    # Making a new stack: the generator's menu, one part, a selection checked.
     "stack_menu": "read",
+    "stack_part": "read",
+    "stack_check": "read",
     # What each part holds, as figures: counts and sums, never rows.
     "aggregate": "read",
     # What the app holds: its database (with that component) and buckets.
@@ -145,6 +147,8 @@ EXPECTED_EFFECTS = {
     "research_thread": "read",
     "research_history": "read",
     "meetings": "read",
+    # Which pages her tile shows in the call she is in.
+    "meeting_pages": "writes",
     # What came in by mail and what each message became.
     "arrivals": "read",
     # What an agent knows: its knowledge bases, searched.

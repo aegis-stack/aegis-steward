@@ -33,7 +33,8 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.chat_transcript import DRAWN_CARD, card_markers
+from app.core import steps
+from app.core.chat_transcript import DRAW_CARD, DRAWN_CARD, card_markers
 from app.core.db import get_async_session
 from app.core.figures import FIGURES, absent, misfit, shape_of
 from app.core.tools import Refused, current_conversation_id, register_tool
@@ -293,16 +294,69 @@ _staged: ContextVar[list[dict[str, Any]] | None] = ContextVar(
 )
 
 
+_heard: ContextVar[bool] = ContextVar("cards_heard", default=False)
+# Every card this stage has drawn: ``_staged`` is emptied as each is moved.
+_ever: ContextVar[list[str] | None] = ContextVar("cards_ever", default=None)
+
+# What is said beside a card on a turn that is heard (a call): the card's
+# own answer there, the last thing she reads before she speaks, and a line
+# of the call's rules (``live_engines``), for the script that prints only
+# its id. One text in code; the call's rules are kept in each engine's
+# row, so a reword here goes to those rows like any change to the rules.
+SAY = (
+    "With a card up they are looking at it: say the one thing it means, and "
+    'none of its figures or rows ("one is far ahead and the rest sit close '
+    'together", never "the first has three hundred and twelve, the second '
+    'one hundred and forty").'
+)
+
+
 @contextmanager
-def card_stage() -> Iterator[list[dict[str, Any]]]:
+def card_stage(heard: bool = False) -> Iterator[list[dict[str, Any]]]:
     """The turn wrapper: ``draw_card`` stages a marker per card here, and
-    the stream moves them onto the script that drew them."""
-    staged: list[dict[str, Any]] = []
-    token = _staged.set(staged)
+    the stream moves them onto the script that drew them. ``heard``: the
+    turn is said aloud to someone who sees its cards, so a card drawn in it
+    answers what to say beside it (``SAY``)."""
+    drawn: list[dict[str, Any]] = []
+    token, was, ever = _staged.set(drawn), _heard.set(heard), _ever.set([])
     try:
-        yield staged
+        yield drawn
     finally:
         _staged.reset(token)
+        _heard.reset(was)
+        _ever.reset(ever)
+
+
+def staged(card_id: str) -> None:
+    """A card drawn on this stage, to be moved onto its script."""
+    if (now := _staged.get()) is not None and (ever := _ever.get()) is not None:
+        now.append({"kind": MARKER, "id": card_id})
+        ever.append(card_id)
+
+
+def up() -> int | None:
+    """How many cards this stage has drawn; None where no one sees them."""
+    return len(_ever.get() or ()) if _heard.get() else None
+
+
+# Said with the result of a script that drew no card on a heard turn
+# (2026-12-20): a reminder of the call's rule (``live_engines``), not one.
+UNDRAWN = (
+    "This script drew no card. If your answer needs one and none is up, draw "
+    "it with draw_card before you speak."
+)
+
+
+def drew() -> bool:
+    """Whether the script just run left a card on the stage (a finished
+    script's cards are moved off it: ``attach_cards``)."""
+    return bool(_staged.get())
+
+
+def undrawn() -> str | None:
+    """``UNDRAWN`` when the turn is heard and the script just run drew no
+    card, else None."""
+    return UNDRAWN if _heard.get() and not drew() else None
 
 
 def attach_cards(entry: dict[str, Any], drawn: list[dict[str, Any]]) -> None:
@@ -323,13 +377,14 @@ class Drawn(BaseModel):
     kind: str
     id: str
     card: stack_card.StackCard | None = absent()
+    say: str | None = absent()  # on a call: what to say beside it
 
 
 async def draw_card(kind: str, payload: dict[str, Any]) -> Drawn | Refused:
-    """Draw a card under your answer. Asked for a table, chart or graph,
-    draw it here: a table typed into your answer is not a card. Asked for
-    a kind (a table, a pie), draw that kind. Otherwise the numbers your
-    answer rests on choose for you, whatever the subject:
+    """Draw a card under your answer. The figures your answer rests on go
+    in one, asked or not: a table or a list of figures typed into your
+    answer is not a card. Asked for a kind (a table, a pie), draw that
+    kind. Otherwise the numbers choose for you, whatever the subject:
         two figures to hold against each other -> compare
         one measure across many dates -> trend
         three or more, ranked -> bar
@@ -346,15 +401,17 @@ async def draw_card(kind: str, payload: dict[str, Any]) -> Drawn | Refused:
         how a part or a table is wired, what it connects to, what uses
           it, what breaks if it fails -> path with its node (its id, a
           table's object:<name> too: what the ontology joins it to, on
-          the map)
+          the map; an outside system's function:<name>, app:<name> or
+          table:<schema.name> too: who calls it and what it calls or
+          links to, the first few a side)
         what is inside a service, how it is built, its pieces -> path
           with inside (its id, service:ai): its pieces lane by lane, the
           ways in, wiring, facade, domains, data and what it reaches
         a new Aegis stack someone is putting together -> stack: the
-          selection as stack_menu takes it (components, services or a
+          selection as stack_check takes it (components, services or a
           blueprint), drawn as the parts it builds and its command, or
           a refused one's rule. Drawing it checks it: draw it in place of
-          a stack_menu check (in code mode, print what it answers)
+          a stack_check
         call these a flow, a replay, a code path or its wiring, never a
           "path card"; a diagram of parts is this card, never arrows
           typed in your answer. Name its parts as the map titles them
@@ -365,30 +422,30 @@ async def draw_card(kind: str, payload: dict[str, Any]) -> Drawn | Refused:
     it displays what you give it and computes nothing itself. In code
     mode it ends the script that computed the data, its kind picked in
     code from those rows, never in a later run and never skipped for not
-    having seen them:
+    having seen them, and its answer printed (it says the card is up, or
+    what to fix):
         rows = [{"label": k, "value": v} for k, v in counts.items()]
         if len(rows) >= 3:
-            await draw_card(kind="bar", payload={"title": "Errors", "rows": rows})
+            card = {"title": "Errors", "rows": rows}
+            drawn = await draw_card(kind="bar", payload=card)
+            print(drawn)
 
     Pass data only: layout and colours belong to the kind. A unit is "money"
     (integer cents), "percent" (0 to 100: "86.1" for 86.1%) or "count";
     leave it out for the app's default.
-    Keep a card within its kind's rows (below) and say the rest in prose.
-    Your answer says what the card means, not its rows again, and still
-    reads to someone who cannot see it: never a line standing in for it
-    ("[diagram]", "the card shows its connections"). One card per answer:
+    Keep a card within its kind's rows (below). One card per answer:
     drawing again replaces the one before, so fix a card by redrawing it.
 
     Answers its 'kind' and 'id' (a stack its 'card': the command, or the
-    rules it breaks and what is missing), or an 'error' saying what to fix. An error drew
+    rules it breaks and what is missing; on a call 'say': what to say
+    beside it), or an 'error' saying what to fix. An error drew
     nothing: fix what it says and call again before you answer, never
     answer as if the card were there.
 
     Kinds, and the payload each takes:
     """
-    staged = _staged.get()
     conversation_id = current_conversation_id.get()
-    if staged is None or not conversation_id:
+    if _staged.get() is None or not conversation_id:
         return Refused(error="No conversation turn is active; nothing was drawn.")
     declared = lookup((kind or "").strip())
     if declared is None:
@@ -421,9 +478,11 @@ async def draw_card(kind: str, payload: dict[str, Any]) -> Drawn | Refused:
     )
     async with get_async_session() as session:
         session.add(card)
-    staged.append({"kind": MARKER, "id": card.id})
+    staged(card.id)
+    steps.drew(card.id)
     told = data if isinstance(data, stack_card.StackCard) else None
-    return Drawn(kind=declared.name, id=card.id, card=told)
+    say = SAY if _heard.get() else None
+    return Drawn(kind=declared.name, id=card.id, card=told, say=say)
 
 
 # The model reads the docstring as the tool's description; appended at
@@ -431,7 +490,7 @@ async def draw_card(kind: str, payload: dict[str, Any]) -> Drawn | Refused:
 draw_card.__doc__ = (draw_card.__doc__ or "") + kinds_help()
 
 register_tool(
-    "draw_card",
+    DRAW_CARD,
     draw_card,
     description="Draw a chart, ranking, comparison or table under the answer",
     # It shows what a script computed and changes nothing.

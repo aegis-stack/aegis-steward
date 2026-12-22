@@ -24,10 +24,15 @@
    on. A row marked ``group`` reads as a
    heading and the ``child`` rows after it are indented (a total and its
    parts under one set of columns); ``align`` is ``left``
-   (default) or ``right``; ``phone`` (``primary`` or ``amount``) moves
+   (default) or ``right``; ``sort`` makes the heading a button that sorts
+   the rows shown (rows.js), by the cell or by the row's field it names (the
+   bytes behind "1.2 GB"), kept when the table is sent again, ``first`` the
+   way its first click goes (``ascending``); ``phone`` (``primary`` or ``amount``) moves
    the column to the top line of a phone row (see ``table_row``). Rows are
    objects or dicts alike (Jinja reads
-   ``row.key`` and ``row[key]`` from either); a blank value
+   ``row.key`` and ``row[key]`` from either); a dict row's ``facets`` are
+   what the filters over the table match it on (``data-facets``, app.js): a
+   value each, without spaces; a blank value
    renders as a dash. Zero rows render ``empty_state`` instead.
 
    ``row_id`` names each ``<tr>`` (``row_id ~ "-" ~ row.id``) so an action
@@ -53,7 +58,7 @@
    pull the table a further 1.25rem off the left of the page. #}
 {% from "components/macros/feedback.html" import empty_state %}
 {% from "components/macros/form.html" import control, action %}
-{% from "components/macros/icons.html" import file_icon %}
+{% from "components/macros/icons.html" import file_icon, icon %}
 {# A column that steps aside on a narrow screen: ``hide_below`` names
    the breakpoint it returns at. Looked up, never built - Tailwind only
    ships the classes it can read. #}
@@ -67,7 +72,7 @@
 {# A cell's muted second line (a link's, a status's ``sub``). #}
 {% macro _sub(value) %}{% if value.sub %}<div data-sub class="text-xs text-aegis-muted">{{ value.sub }}</div>{% endif %}{% endmacro %}
 
-{% macro _cell(row, col) -%}
+{% macro _cell(row, col, mark_size="sm") -%}
 {%- set value = row[col.key] if row is mapping or col.key is number else row|attr(col.key) -%}
 {%- if value is not defined or value is none or value == "" -%}
 -
@@ -83,7 +88,7 @@
 {%- elif col.kind == "int" -%}
 {{ "{:,}".format(value) }}
 {%- elif col.kind == "avatar" -%}
-<span class="inline-flex items-center gap-2">{{ mark(row, value) }}<span>{{ value }}</span></span>
+<span class="inline-flex items-center gap-2">{{ mark(row, value, mark_size) }}<span>{{ value }}</span></span>
 {%- elif col.kind == "open" -%}
 {# A cell that opens the one modal (pattern 4). ``value`` is
    ``{label, url}``, plus an optional ``badge`` (a file's type) or
@@ -139,9 +144,9 @@
 {%- if col.mark -%}
 {#- A second line stays under the label, beside the mark. -#}
 {%- if value.sub -%}
-<div class="flex items-start gap-2">{{ mark(row, value.label) }}<div class="min-w-0">{{ link }}{{ _sub(value) }}</div></div>
+<div class="flex items-start gap-2">{{ mark(row, value.label, mark_size) }}<div class="min-w-0">{{ link }}{{ _sub(value) }}</div></div>
 {%- else -%}
-<span class="inline-flex items-center gap-2">{{ mark(row, value.label) }}{{ link }}</span>
+<span class="inline-flex items-center gap-2">{{ mark(row, value.label, mark_size) }}{{ link }}</span>
 {%- endif -%}
 {%- else -%}{{ link }}{{ _sub(value) }}{%- endif -%}
 {%- else -%}
@@ -195,12 +200,30 @@ text-aegis-text
 {% endmacro %}
 
 
+{# What a cell of a ``sort`` column sorts by, where its text would not do:
+   a blank one's dash is nothing. #}
+{% macro _sorts(row, col) %}
+{%- set field = col.sort if col.sort is string else col.key -%}
+{%- set value = row[field] if row is mapping else row|attr(field) -%}
+{%- if value is none or value is undefined or value in ("", "-") %}data-sort=""
+{%- elif col.sort is string or col.kind in ("int", "money", "date") %}data-sort="{{ value }}"{% endif -%}
+{% endmacro %}
+
+{# A sorted heading's arrows, the one in force shown (``.rows-sort``). #}
+{% macro sort_arrows() %}{{ icon("arrow-up", "rows-sort-up w-3 h-3", 2) }}{{ icon("arrow-down", "rows-sort-down w-3 h-3", 2) }}{% endmacro %}
+
+{# Dense rows' classes, here and in the Overseer's lists (``rows_head``,
+   ``row_cell``): a cell, a heading, and the header kept over them. #}
+{% macro dense_cell() %}px-3 py-1{% endmacro %}
+{% macro dense_heading() %}px-3 py-1.5 font-medium{% endmacro %}
+{% macro dense_head() %}sticky top-0 z-10 bg-aegis-bg{% endmacro %}
+
 {# One row. ``id`` lets an action swap this row back by itself; ``oob``
    marks it as an out-of-band answer (pattern 2); ``actions`` is a macro
    (a call block's ``caller``) rendering the trailing actions cell;
    ``expandable`` leads with the toggle of its ``detail`` row, ``flat``
    with an empty cell in its place. #}
-{% macro table_row(columns, row, id=None, oob=False, actions=None, expandable=False, flat=False) %}
+{% macro table_row(columns, row, id=None, oob=False, actions=None, expandable=False, flat=False, dense=False) %}
 {# A row swapped out of band travels wrapped: a bare <tr> at the top
    of a response bound for anything but a table is thrown away by the
    HTML parser, and its cells spill into whatever was being swapped - a
@@ -222,7 +245,7 @@ text-aegis-text
    one set of columns); either flag rides on the row itself. #}
 {% set heading = row is mapping and row.get("group") %}
 {% set indented = row is mapping and row.get("child") %}
-<tr {% if id %}id="{{ id }}"{% endif %} {% if oob %}hx-swap-oob="outerHTML"{% endif %} {% if expandable %}@click="open = !open"{% endif %} {% if heading %}data-group{% endif %} class="group hover:bg-aegis-border/20 transition-colors{{ ' cursor-pointer' if expandable }}{{ ' font-semibold bg-aegis-border/10' if heading }}">
+<tr {% if id %}id="{{ id }}"{% endif %} {% if oob %}hx-swap-oob="outerHTML"{% endif %} {% if expandable %}@click="open = !open"{% endif %} {% if heading %}data-group{% endif %} {% if row is mapping %}{% for name, value in (row.get("facets") or {}).items() %}data-facet-{{ name }}="{{ value }}" {% endfor %}{% endif %}class="group hover:bg-aegis-border/20 transition-colors{{ ' cursor-pointer' if expandable }}{{ ' font-semibold bg-aegis-border/10' if heading }}">
   {% if expandable %}
   <td data-role="select" class="pl-5 pr-0 py-2 w-4">
     <button type="button" @click.stop="open = !open" aria-expanded="false" :aria-expanded="open.toString()" aria-label="Details"
@@ -239,9 +262,9 @@ text-aegis-text
   {# A column marked ``wrap`` lets its text break: a name or a title in
      a wide row folds rather than pushing the money off the card. #}
   {% set role = "primary" if col.key == lead else ("amount" if col.key == amount else "detail") %}
-  <td data-role="{{ role }}"{% if role == "detail" and col.label %} data-label="{{ col.label }}"{% endif %} class="{{ 'relative ' if loop.first }}{{ 'pl-10 pr-5' if indented and loop.first else 'px-5' }} py-2 {{ HIDE_BELOW.get(col.hide_below, '') }} {{ 'whitespace-normal break-words' if col.wrap else 'whitespace-nowrap' }} {{ 'text-right tabular-nums' if col.align == 'right' else 'text-left' }} {{ _tone(row, col) }}">{% if loop.first %}{{ new_mark(row) }}{% endif %}{{ _cell(row, col) }}</td>
+  <td {% if col.sort %}{{ _sorts(row, col) }} {% endif %}data-role="{{ role }}"{% if role == "detail" and col.label %} data-label="{{ col.label }}"{% endif %} class="{{ 'relative ' if loop.first }}{{ dense_cell() if dense else 'pl-10 pr-5 py-2' if indented and loop.first else 'px-5 py-2' }} {{ HIDE_BELOW.get(col.hide_below, '') }} {{ 'whitespace-normal break-words' if col.wrap else 'whitespace-nowrap' }} {{ 'text-right tabular-nums' if col.align == 'right' else 'text-left' }} {{ _tone(row, col) }}">{% if loop.first %}{{ new_mark(row) }}{% endif %}{{ _cell(row, col, "xs" if dense else "sm") }}</td>
   {% endfor %}
-  {% if actions %}<td data-role="actions" class="px-2 py-2 text-right">{{ actions(row) }}</td>{% endif %}
+  {% if actions %}<td data-role="actions" class="px-2 {{ 'py-0.5' if dense else 'py-2' }} text-right">{{ actions(row) }}</td>{% endif %}
 </tr>
 {% if oob %}</template>{% endif %}
 {% endmacro %}
@@ -250,14 +273,18 @@ text-aegis-text
    instead of running the page. For the lists that are long by nature - a
    decade of monthly valuations - where the first rows are the answer and
    the rest is there to be checked. The header sticks, because a column
-   of numbers with its labels scrolled away is a column of numbers. #}
+   of numbers with its labels scrolled away is a column of numbers.
+
+   ``dense`` is a list to see much of at once, as Logs is: tight rows flat
+   on the canvas, in no card, scrolling under their header where what holds
+   the table bounds it (a flex column). #}
 {% macro data_table(columns, rows, empty="Nothing here yet", row_id=None, detail=None, actions=None, flush=True,
-                    scroll=False, select=False, sort=None, path=None, target=None, row=None) %}
+                    scroll=False, select=False, sort=None, path=None, target=None, row=None, dense=False) %}
 {% set actions = actions or (caller if caller is defined else None) %}
 {% if rows %}
-<div class="overflow-x-auto{{ " -mx-5" if flush }}{% if scroll %} max-h-80 overflow-y-auto{% endif %}">
-  <table data-table{% if sort %} data-sortable{% endif %} class="w-full text-sm">
-    <thead{% if scroll %} class="sticky top-0 z-10 bg-aegis-card"{% endif %}>
+<div {% if dense %}data-scroll data-keeps-scroll class="min-h-0 overflow-auto border-t border-aegis-border"{% else %}class="overflow-x-auto{{ " -mx-5" if flush }}{% if scroll %} max-h-80 overflow-y-auto{% endif %}"{% endif %}>
+  <table data-table{% if sort %} data-sortable{% endif %}{% if columns|selectattr("sort", "defined")|list %} data-keeps-sort{% endif %} class="w-full {{ 'text-xs' if dense else 'text-sm' }}">
+    <thead{% if dense %} class="{{ dense_head() }}"{% elif scroll %} class="sticky top-0 z-10 bg-aegis-card"{% endif %}>
       <tr class="text-aegis-muted micro-label border-b border-aegis-border">
         {% if select %}
         {# Select all on this page. The rows fire no change of their own,
@@ -282,7 +309,7 @@ text-aegis-text
              class="inline-flex items-center gap-1 hover:text-aegis-text transition-colors">{{ col.label }}<span class="text-xxs">{{ sort.arrow(col.key) }}</span></a>
         </th>
         {% else %}
-        <th scope="col" class="px-5 py-2 font-medium {{ HIDE_BELOW.get(col.hide_below, '') }} {{ 'text-right' if col.align == 'right' else 'text-left' }}">{{ col.header() if col.header else col.label }}</th>
+        <th scope="col" class="{{ dense_heading() if dense else 'px-5 py-2 font-medium' }} {{ HIDE_BELOW.get(col.hide_below, '') }} {{ 'text-right' if col.align == 'right' else 'text-left' }}">{% if col.sort %}<button type="button" data-sort-rows="{{ col.first or '' }}" class="rows-sort caps">{{ col.label }}{{ sort_arrows() }}</button>{% else %}{{ col.header() if col.header else col.label }}{% endif %}</th>
         {% endif %}
         {% endfor %}
         {% if actions or row %}<th scope="col"{% if row %} class="px-2 py-2"{% endif %}><span class="sr-only">Actions</span></th>{% endif %}
@@ -292,7 +319,7 @@ text-aegis-text
     {% for item in rows %}
     {% set flat = item is mapping and item.get("flat") %}
     <tbody x-data="{ open: {{ 'true' if item is mapping and item.get('open') else 'false' }} }" class="border-b border-aegis-border/60 last:border-0">
-      {{ table_row(columns, item, id=(row_id ~ "-" ~ item.id) if row_id else None, actions=actions, expandable=not flat, flat=flat) }}
+      {{ table_row(columns, item, id=(row_id ~ "-" ~ (item["id"] if item is mapping else item.id)) if row_id else None, actions=actions, expandable=not flat, flat=flat, dense=dense) }}
       {% if not flat %}
       <tr data-detail x-show="open" x-cloak>
         <td colspan="{{ columns|length + 1 + (1 if actions else 0) }}" class="px-5 pb-4 pt-2 bg-aegis-border/10">{{ detail(item) }}</td>
@@ -304,7 +331,7 @@ text-aegis-text
     <tbody class="divide-y divide-aegis-border/60">
       {% for item in rows %}
       {% if row %}{{ row(item) }}{% else %}
-      {{ table_row(columns, item, id=(row_id ~ "-" ~ item.id) if row_id else None, actions=actions) }}
+      {{ table_row(columns, item, id=(row_id ~ "-" ~ (item["id"] if item is mapping else item.id)) if row_id else None, actions=actions, dense=dense) }}
       {% endif %}
       {% endfor %}
     </tbody>

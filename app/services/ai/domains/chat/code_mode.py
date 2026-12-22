@@ -9,6 +9,8 @@ code mode is on, whatever the agent's own prompt says.
 
 import textwrap
 
+from app.services.ai.domains.chat.prompts import sections
+
 HEADING = "## SANDBOX RULES"
 
 # The one complete script the rules show: what a first script copies, so
@@ -56,16 +58,20 @@ or a later one - crashes. Name the data for what it holds: `rows`, `found`.
 dicts). Never end a script on a bare non-data expression such as \
 `type(x)` - the tool report cannot carry it. `json.dumps` extras like \
 `default=` are unsupported.
-- A tool typed `A | B` returns one of them, picked by its arguments, and \
-the checker rejects `found["node"]` when any of them lacks the key \
-(`Unknown key ... in union type`). Read such a key with `.get` and a \
-default of its kind: `found.get("node", {{}})`, `found.get("edges", [])`. \
+- A tool that answers in several shapes, picked by its arguments, is \
+typed as one with every key: a key its answer lacks comes back empty \
+(`""`, `[]`, `{{}}`) or None, so index it straight. Only one with a \
+non-object among them (`A | list[B]`, `A | None`) is a union the checker \
+rejects `found["node"]` on: read its keys with `.get` and a default of its kind; \
 `if "node" in found:` and `isinstance(found, dict)` do not narrow it.
 - The sandbox's checker does not know `hasattr`/`getattr`/`setattr`; \
 use `isinstance(x, dict)` or `.get()` instead. If a script fails with \
 a type error, REWRITE the flagged line - do not resubmit it.
-- Print only the figures or rows you need, never a whole payload; \
-oversized output gets truncated.
+- A small result (a node, an aggregate, a list of a few dozen items): \
+print each item WHOLE, every field - a field you left out costs another \
+run to fetch, and the one you skipped (`active`, `auth`, `schedule`) is \
+often the answer. Pick fields only from a large result (hundreds of \
+rows); oversized output gets truncated.
 - The first script's output must be enough to answer: print beside the \
 result whatever you would check next (a read's `total` or `note`, a row \
 count), never confirm it in a second run.
@@ -76,8 +82,9 @@ an earlier one fetched: its variables are still set.
 - A total a tool returns (net worth, a month's spending) is the answer. \
 Never recompute it or adjust it in another run with a figure from memory \
 or the conversation; say that figure beside it instead.
-- If `draw_card` is among your functions, end that same script with it \
-(its description shows how), from the figures that script fetched: \
+- If `draw_card` is among your functions, end that same script with it, \
+printing what it answers (its description shows how), from the figures \
+that script fetched: \
 decide the card before you run, never skip it, never draw in a later run."""
 
 
@@ -87,8 +94,7 @@ def with_sandbox_rules(prompt: str, *, code_mode: bool) -> str:
     replaced (up to its next heading), so it never runs on old rules."""
     if not code_mode:
         return prompt
-    before, found, after = prompt.partition(HEADING)
-    if found:
-        _old, heading, rest = after.partition("\n## ")
-        prompt = before.rstrip() + (f"\n\n## {rest}" if heading else "")
+    if HEADING in prompt:
+        kept = [text for key, text in sections(prompt) if key != HEADING.casefold()]
+        prompt = "\n\n".join(kept)
     return f"{prompt.rstrip()}\n\n{SANDBOX_RULES}"

@@ -39,9 +39,8 @@ POLICY = "; ".join(
         "script-src 'self' 'nonce-{nonce}' 'unsafe-eval'",
         # style="" attributes in the templates; htmx's indicator <style>.
         "style-src 'self' 'unsafe-inline'",
-        # data: CSS icons, blob: chat attachment previews, Google's favicon
-        # service and its gstatic redirect (core/brand_icons.favicon_url).
-        "img-src 'self' data: blob: https://www.google.com https://*.gstatic.com",
+        # data: CSS icons and shipped marks, blob: chat attachment previews.
+        "img-src 'self' data: blob:",
         # fetch, SSE and the voice relay's WebSocket ('self' covers ws/wss
         # here); a live call's SDP goes through our server, and WebRTC media
         # is not CSP's to govern.

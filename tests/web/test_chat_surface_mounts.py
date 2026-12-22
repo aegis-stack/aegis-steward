@@ -169,6 +169,8 @@ def test_a_turn_read_out_is_heard(
     client.post("/chat/stream", json={"message": "downloads?"})
 
     assert [turn["heard"] for turn in turns] == [True, False]
+    # The page shows a card under the answer it plays (``card_stage``).
+    assert all(turn["shown"] for turn in turns)
 
 
 def test_a_turn_continues_only_the_mounts_own_conversation(
@@ -217,6 +219,12 @@ def test_a_paste_is_kept_only_past_the_gate_and_within_the_cap(
     assert kept == []
     assert client.post("/chat/pastes", data={"text": "a page"}).status_code == 200
     assert kept == ["a page"]
+    # As the composer sends it (multipart), larger than Starlette's own 1 MB.
+    book = "x" * (2 * 1024 * 1024)
+    assert client.post("/chat/pastes", files={"text": (None, book)}).is_success
+    assert kept == ["a page", book]
+    over = client.post("/chat/pastes", files={"text": (None, too_big)})
+    assert over.status_code == 413
 
 
 def test_another_users_or_projects_conversation_is_absent(client: TestClient) -> None:
@@ -468,7 +476,11 @@ def test_only_a_mount_that_says_so_offers_to_build_a_stack(
     for builds, count in ((False, 0), (True, 1)):
         app = FastAPI()
         app.include_router(chat_router(replace(MOUNT, builds_stacks=builds), allow))
-        drawer = TestClient(app, headers={"x-user": "7"}).get("/chat/drawer").text
+        client = TestClient(app, headers={"x-user": "7"})
+        drawer = client.get("/chat/drawer").text
+        # Typing the stage's address opens it on no more than the button does.
+        stage = one(client.get("/chat/stage?opening=build").text, "#chat-stage")
+        assert stage.get("data-opening") == ("build" if builds else None)
         if count:
             one(drawer, "[data-build-stack]")
         else:

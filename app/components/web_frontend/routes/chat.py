@@ -15,7 +15,7 @@ from app.components.web_frontend.rendering import render
 from app.components.web_frontend.routes.partials.chat_live import live_router
 from app.components.web_frontend.routes.partials.chat_surface import chat_router
 from app.services.ai.service import keep_warm
-from app.services.finance.service import STANDALONE_USER_ID
+from app.services.finance.service import FINANCE_VOICE_AGENT_SLUG, STANDALONE_USER_ID
 
 SECTION = section("chat")
 # The history her conversations already list under (surface "finance").
@@ -24,6 +24,7 @@ STEWARD = ChatSurface(
     user=STANDALONE_USER_ID,
     surface="finance",
     agent_slug="finance-assistant",
+    voice_agent_slug=FINANCE_VOICE_AGENT_SLUG,
 )
 
 # The chat a local model reads ahead for, at startup and on a model switch.

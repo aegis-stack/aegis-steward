@@ -20,6 +20,11 @@ def format_slug(slug: str) -> str:
     )
 
 
+def spoken_key(text: str) -> str:
+    """``text`` as said, to match by: however it was spaced or cased."""
+    return " ".join(text.split()).casefold()
+
+
 def format_number(num: int) -> str:
     """Format large numbers with commas (e.g., 1234567 -> '1,234,567')."""
     return f"{num:,}"
@@ -33,12 +38,8 @@ def counted(count: int, noun: str, plural: str | None = None) -> str:
 
 
 def before_and_after(before: str, after: str) -> str:
-    """A card row's change: what it was, what it becomes.
-
-    A dash for absent on either side, because a blank half reads as a
-    card that forgot to say something rather than a field that was
-    empty - and "empty" is exactly what the reader has to weigh.
-    """
+    """A card row's change: what it was, what it becomes (a dash for absent:
+    a blank half reads as a card that forgot to say something)."""
     return f"{before or '-'} → {after or '-'}"
 
 

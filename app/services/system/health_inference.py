@@ -1,8 +1,8 @@
 """
 The inference health check for aegis-steward: one check for the
 component, each engine it tracks a sub-component named for its server (the
-text engine by its ``inference[...]`` name, the speech, hearing and
-embeddings servers by their slugs).
+text engine by its ``inference[...]`` name, the speech, mlx-audio,
+hearing and embeddings servers by their slugs).
 """
 
 from __future__ import annotations
@@ -15,7 +15,11 @@ from app.core.log import logger
 
 from .health_embeddings import check_embeddings_health
 from .health_hearing import check_hearing_health
-from .health_speech import check_speech_health
+from .health_speech import (
+    check_mlx_audio_health,
+    check_speech_health,
+    unreachable,
+)
 from .models import ComponentStatus, ComponentStatusType
 
 if TYPE_CHECKING:
@@ -25,10 +29,11 @@ if TYPE_CHECKING:
 async def check_inference_health() -> ComponentStatus:
     """Every engine the component tracks, read together so one failing
     leaves the others' readings: the app's text engine, and the speech,
-    hearing and embeddings servers where each is set."""
+    mlx-audio, hearing and embeddings servers where each is set."""
     engine, *servers = await asyncio.gather(
         _engine_health(),
         check_speech_health(),
+        check_mlx_audio_health(),
         check_hearing_health(),
         check_embeddings_health(),
     )
@@ -112,7 +117,7 @@ def engine_status(
         return ComponentStatus(
             name=engine.NAME,
             status=ComponentStatusType.UNHEALTHY,
-            message=f"{engine.LABEL} server not reachable",
+            message=unreachable(engine.LABEL)[1],
             response_time_ms=None,
             metadata={
                 "available": False,

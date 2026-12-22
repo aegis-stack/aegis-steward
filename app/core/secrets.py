@@ -37,8 +37,7 @@ from app.core.config import settings
 from app.core.credential import CREDENTIAL
 from app.core.log import logger
 
-# Modules that declare ``SECRETS``; ones this stack does not have are skipped.
-OWNERS = (
+OWNERS = (  # modules that declare ``SECRETS``; one not in this stack is skipped
     "app.services.ai.domains.llm.provider_management",
     "app.services.comms.adapters.resend.messages",
     "app.services.comms.adapters.twilio.client",
@@ -50,6 +49,7 @@ OWNERS = (
     "app.components.storage.s3",
     "app.components.deploy.agent",
     "app.services.system.offsite",
+    "app.services.system.supabase_twin",
     "app.services.finance.adapters.providers.plaid_keys",
     "app.services.finance.adapters.providers.snaptrade",
     "app.services.insights.adapters.collectors.base",

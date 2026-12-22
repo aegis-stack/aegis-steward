@@ -30,7 +30,10 @@ app-icon: ## Redraw the iOS home-screen icon from brand-mark.png on the page gro
 	icon.convert('RGB').save(STATIC_DIR / APP_ICON)" && \
 	echo "Redrawn; update MARK_DRAWN in tests/web/test_phone.py if brand-mark.png changed"
 
-serve: build ## Run all services (ENGINE=granian swaps the ASGI server for this run)
+serve: ## Run all services (ENGINE=granian swaps the ASGI server for this run)
+	@$(MAKE) --no-print-directory build || { \
+		docker image inspect $$($(COMPOSE_DEV) config --images webserver) >/dev/null 2>&1 && \
+		echo "NOT REBUILT (the error is above; with no network it cannot be): starting on the image already here"; }
 	@uv run python scripts/dev_tasks.py serve
 
 serve-bg: ## Run all services in background (auto-selects a free host port if the default is taken)

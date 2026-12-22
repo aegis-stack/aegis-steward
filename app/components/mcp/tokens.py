@@ -91,14 +91,8 @@ async def resolve(db: AsyncSession, value: str) -> McpToken | None:
     return (await db.exec(query)).first()
 
 
-def due(row: McpToken) -> bool:
-    """Whether ``row``'s use is worth noting (``used``): never noted, or
-    not for ``USE_EVERY``."""
-    return row.last_used_at is None or utcnow() - row.last_used_at >= USE_EVERY
-
-
 async def used(db: AsyncSession, token_id: int) -> None:
-    """Note token ``token_id``'s use, now."""
+    """Note token ``token_id``'s use, now (when it is ``use_due``)."""
     await db.exec(
         update(McpToken)
         .where(col(McpToken.id) == token_id)

@@ -26,10 +26,15 @@ if [ -f /.dockerenv ] || [ -f /run/.containerenv ] \
     # ``uv run`` parent holding memory, no lock check on every start, and
     # docker's SIGTERM reaches the program itself. In dev the source is
     # mounted from the host, so one sync first lands a dependency added
-    # there (``uv add``) - it runs and exits.
+    # there (``uv add``) - it runs and exits. The project itself is
+    # already installed from /code, and building it again would ask PyPI for
+    # its build tools at every start (--no-install-project; --inexact keeps
+    # it). The network is asked only for a dependency the image lacks, and
+    # with none the container starts on what the image has.
     RUN=()
     if [ "$APP_ENV" = "dev" ]; then
-        uv sync --frozen --quiet
+        uv sync --frozen --quiet --no-install-project --inexact \
+            || echo "Dependencies not synced: starting on the image's"
     fi
 else
     echo "Running in local environment, UV will use project defaults"

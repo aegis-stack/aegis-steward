@@ -14,6 +14,8 @@ from sqlmodel import Field, SQLModel
 from app.core.time import utcnow
 
 Scope = Literal["read", "propose"]
+# A token's scope when none is asked for.
+DEFAULT_SCOPE: Scope = "read"
 
 
 class McpToken(SQLModel, table=True):
@@ -49,7 +51,7 @@ class McpTokenCreate(BaseModel):
     """What a new token is called, and what it may reach."""
 
     name: str = PydanticField(min_length=1, max_length=128)
-    scope: Scope = "read"
+    scope: Scope = DEFAULT_SCOPE
 
 
 class McpTokenResponse(BaseModel):

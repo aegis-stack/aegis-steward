@@ -313,14 +313,7 @@ def test_code_beside_a_providers_keys_calls_it(
 
 
 def _route(app: FastAPI, method: str, path: str) -> APIRoute:
-    found = next(
-        (
-            r
-            for r in app.routes
-            if isinstance(r, APIRoute) and r.path == path and method in r.methods
-        ),
-        None,
-    )
+    found = dry_path.find(app.routes, f"{method} {path}")
     if found is None:
         pytest.skip(f"no {method} {path} in this stack")
     return found
@@ -334,6 +327,18 @@ def test_a_route_is_anchored_on_its_handler_and_what_fastapi_injects(
     assert ("app.components.backend.security.operator_auth", "require_operator") in {
         n.symbol for n in entry.needs
     }
+
+
+async def test_a_route_is_walked_where_no_backend_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The CLI (evals, a shell) runs no backend: a route on the map was
+    "No route" to the walk, so she guessed it (2026-12-14)."""
+    from app.components.backend import main
+
+    monkeypatch.setattr(main, "_configured_app", None)
+    found = await dry_path.of("GET /health/")
+    assert found.hops
 
 
 def test_the_detailed_health_route_reaches_the_status_walk(app: FastAPI) -> None:

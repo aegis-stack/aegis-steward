@@ -21,9 +21,12 @@ so a request for a host this app is not is refused first.
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+from contextlib import aclosing, asynccontextmanager
 from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, HTTPException
+from sqlmodel.ext.asyncio.session import AsyncSession
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import HTTPConnection
 from starlette.responses import PlainTextResponse, RedirectResponse, Response
@@ -38,7 +41,7 @@ from app.components.backend.startup.finance_webhook_tunnel import (
 from app.components.mcp.http import DISCOVERY
 from app.components.mcp.http import PATH as MCP_PATH
 from app.core.config import settings
-from app.core.db import get_async_db
+from app.core.db import get_async_db, get_async_session
 from app.core.security import SESSION_COOKIE
 from app.core.tools import current_admin
 from app.models.user import User
@@ -93,10 +96,23 @@ def _writes(scope: Scope) -> bool:
     return scope["type"] == "websocket" or scope["method"] not in SAFE_METHODS
 
 
+@asynccontextmanager
+async def _session(conn: HTTPConnection) -> AsyncGenerator[AsyncSession]:
+    """The session a route of this app would get: its own, or the one a
+    test put in ``get_async_db``'s place."""
+    overrides = getattr(conn.scope.get("app"), "dependency_overrides", {})
+    if (override := overrides.get(get_async_db)) is None:
+        async with get_async_session() as db:
+            yield db
+        return
+    async with aclosing(override()) as sessions:
+        yield await anext(sessions)
+
+
 async def signed_in(conn: HTTPConnection) -> User | None:
     """The active user the session cookie or a bearer token names, whose
     session is live (``get_current_user_from_token``), read on the session
-    a route would get: ``get_async_db``, or what a test put there; None
+    a route would get (``_session``); None
     when nobody is signed in."""
     token = conn.cookies.get(SESSION_COOKIE)
     bearer = conn.headers.get("authorization", "")
@@ -104,16 +120,11 @@ async def signed_in(conn: HTTPConnection) -> User | None:
         token = bearer[7:]
     if token is None and settings.AUTH_ENABLED:
         return None
-    overrides = getattr(conn.scope.get("app"), "dependency_overrides", {})
-    sessions = overrides.get(get_async_db, get_async_db)()
     try:
-        return await get_current_user_from_token(
-            token, UserService(await anext(sessions))
-        )
+        async with _session(conn) as db:
+            return await get_current_user_from_token(token, UserService(db))
     except HTTPException:
         return None
-    finally:
-        await sessions.aclose()
 
 
 def _turned_away(conn: HTTPConnection) -> Response:

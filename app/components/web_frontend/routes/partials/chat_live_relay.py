@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import WebSocket
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
+    FunctionToolResultEvent,
     PartDeltaEvent,
     PartEndEvent,
     PartStartEvent,
@@ -17,6 +18,7 @@ from pydantic_ai.messages import (
     RealtimeTurnCompleteEvent,
     SpeechPart,
     SpeechPartDelta,
+    ToolReturnPart,
 )
 
 from app.core.chat_transcript import trace_label
@@ -43,8 +45,19 @@ def working(step: str | None) -> dict[str, Any]:
 
 
 async def tell(ws: WebSocket, event: Any) -> None:
-    """What the page shows of an event, if anything."""
+    """What the page shows of an event, if anything: her voice too, so it
+    reaches the page in step with her words (mentions.js lights what she
+    names as its audio plays)."""
     said: dict[str, Any] | None = None
+    hers = (
+        event.delta
+        if isinstance(event, PartDeltaEvent)
+        and isinstance(event.delta, SpeechPartDelta)
+        and event.delta.speaker == "assistant"
+        else None
+    )
+    if hers and hers.audio_chunk:
+        await ws.send_bytes(hers.audio_chunk)
     if isinstance(event, RealtimeResponseInterruptedEvent):
         said = {"type": "interrupted"}  # drop what has not been played
     elif isinstance(event, RealtimeInputSpeechStartEvent):
@@ -54,12 +67,18 @@ async def tell(ws: WebSocket, event: Any) -> None:
     elif isinstance(event, RealtimeInputSpeechEndEvent):
         said = {"type": "turn_end"}  # its answer is owed
     elif isinstance(event, FunctionToolCallEvent):
-        if event.part.tool_name == realtime_calls.END_CALL:
-            said = {"type": "hang_up"}  # after the goodbye has played
-        else:
+        if event.part.tool_name != realtime_calls.END_CALL:
             step: list[dict[str, Any]] = []
             record_tool_call(step, event)
             said = working(trace_label(step[0]))
+    elif isinstance(event, FunctionToolResultEvent):
+        part = event.part
+        if (
+            part.tool_name == realtime_calls.END_CALL
+            and isinstance(part, ToolReturnPart)
+            and part.outcome == "success"
+        ):
+            said = {"type": "hang_up"}  # after the goodbye has played
     elif isinstance(event, RealtimeTurnCompleteEvent):
         said = working(None)
     elif (
@@ -70,15 +89,10 @@ async def tell(ws: WebSocket, event: Any) -> None:
         # Gemini reports no onset of speech: your first transcribed words
         # are it, and "heard" is the end. No quiet counts in between.
         said = {"type": "hearing"}
-    elif (
-        isinstance(event, PartDeltaEvent)
-        and isinstance(event.delta, SpeechPartDelta)
-        and event.delta.speaker == "assistant"
-        and event.delta.transcript
-    ):
+    elif hers and hers.transcript:
         # Her words so far, as she says them: a card on screen follows
         # the part she names (mentions.js).
-        said = {"type": "saying", "text": event.delta.transcript}
+        said = {"type": "saying", "text": hers.transcript}
     elif isinstance(event, PartEndEvent) and isinstance(event.part, SpeechPart):
         side = "heard" if event.part.speaker == "user" else "said"
         said = {"type": side, "text": event.part.transcript or ""}

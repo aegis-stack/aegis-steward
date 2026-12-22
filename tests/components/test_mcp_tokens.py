@@ -149,7 +149,6 @@ def cli_session(
     async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The CLI's sessions are the test's."""
-
     monkeypatch.setattr(mcp_tokens_cli, "get_async_session", opens(async_db_session))
 
 

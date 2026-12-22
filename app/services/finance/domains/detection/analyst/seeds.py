@@ -3,7 +3,9 @@ registry seeds them, ``load_agent_registry_fixtures``)."""
 
 from typing import Any
 
+from app.core.chat_transcript import DRAW_CARD
 from app.core.tools import load_tools
+from app.services.ai.service import voice_of
 from app.services.finance.domains.detection.analyst.prompts import (
     ANALYST_MAX_TOKENS,
     ANALYST_SYSTEM_PROMPT,
@@ -14,9 +16,6 @@ from app.services.finance.domains.detection.analyst.prompts import (
     FINANCE_CHAT_MAX_TOKENS,
     FINANCE_CHAT_SYSTEM_PROMPT,
     FINANCE_CHAT_TEMPERATURE,
-    FINANCE_VOICE_MAX_TOKENS,
-    FINANCE_VOICE_SYSTEM_PROMPT,
-    FINANCE_VOICE_TEMPERATURE,
 )
 from app.services.finance.domains.detection.analyst.shared import (
     AMAZON_EXPORTS_MODULE_SLUG,
@@ -225,7 +224,7 @@ FINANCE_CHAT_TOOL_NAMES = (
     "record_reading",
     # A chart, ranking, comparison or table under the answer (#266),
     # drawn from inside run_code with the rows the script computed.
-    "draw_card",
+    DRAW_CARD,
     # The text the user pasted, read back on demand. A pasted page
     # stands in the conversation as a one-line marker; without this
     # there is no way to reach what it stands for.
@@ -315,29 +314,13 @@ def finance_chat_agent_definition() -> dict[str, Any]:
 # could not drive 31 tools in code mode, and said the envelope was missing
 # or empty. A faster voice has to come from a smaller context, not a
 # smaller model.
-
-
 def finance_voice_agent_definition() -> dict[str, Any]:
-    """The seed row for Illiana when spoken to: she EXTENDS the chat agent,
-    so her prompt, tools and context modules come from it at resolve time
-    and an edit there reaches both. Only the spoken section, the model and
-    the sampling are this row's own; tools and context modules are left
-    empty on purpose so they are inherited."""
-    return {
-        "slug": FINANCE_VOICE_AGENT_SLUG,
-        "name": "Finance Assistant (voice)",
-        "description": "The finance assistant, answering aloud",
-        "category": "finance",
-        "extends": FINANCE_CHAT_AGENT_SLUG,
-        "deployment_id": None,
-        "system_prompt": FINANCE_VOICE_SYSTEM_PROMPT,
-        "temperature": FINANCE_VOICE_TEMPERATURE,
-        "max_tokens": FINANCE_VOICE_MAX_TOKENS,
-        "context_modules": [],
-        "knowledge_base_ids": [],
-        "is_active": True,
-        "code_mode": True,
-    }
+    """The seed row for the finance assistant heard on a call."""
+    return voice_of(
+        finance_chat_agent_definition(),
+        FINANCE_VOICE_AGENT_SLUG,
+        "Finance Assistant (voice)",
+    )
 
 
 def finance_agent_definitions() -> tuple[dict[str, Any], ...]:

@@ -2,10 +2,11 @@
 
 The caller's audio is heard (``turns``: Silero, then Smart Turn), each
 finished turn transcribed (``hear``), answered by a chat model, tools and
-all (``brain``), and the answer said a sentence at a time as it is written
-(``say``). Built as a Pydantic AI realtime model, so a call on it takes the
-one path every engine takes (``realtime_calls``): the relay, the tools, the
-saved turns and the bill are the same as on Gemini Live.
+all (``brain``), and the answer, once written whole, said a sentence at a
+time (``say``); words written beside a tool call are not (``as_heard``).
+Built as a Pydantic AI realtime model, so a call on it takes the one path
+every engine takes (``realtime_calls``): the relay, the tools, the saved
+turns and the bill are the same as on Gemini Live.
 
 It keeps the call's history itself, as a chat model reads it: the
 session's own records speech as realtime parts, and this has to answer the
@@ -49,17 +50,13 @@ from pydantic_ai.realtime.codec import (
     ToolCall,
     ToolResult,
 )
-
-try:  # Pydantic AI 2.6x on: a connection yields frames, its lifecycle in them
-    from pydantic_ai.realtime.lifecycle import InferredLifecycle
-except ImportError:  # before: it yields its codec events alone
-    InferredLifecycle = None
+from pydantic_ai.realtime.lifecycle import InferredLifecycle
 
 from app.core.hooks import Hook
 from app.core.log import logger
 from app.core.steps import THINKING
 from app.services.ai.domains.chat.chat_kit.run_code_guard import in_scripts
-from app.services.ai.domains.voice.call_turns import END_CALL
+from app.services.ai.domains.voice.call_turns import END_CALL, as_heard
 
 from . import turns
 from .voice import Outage, Voice
@@ -103,13 +100,16 @@ class CascadeConnection(RealtimeConnection):
             None,
         )
         self._ear = model._ear()
+        self._check = model.check
+        self._check.begin()
+        self._unsaid: list[ModelMessage] = []  # answers sent back, and why
         # What the call does; a failure ends it (``_failed``), None closes it.
         self._events: asyncio.Queue[RealtimeCodecEvent | Exception | None] = (
             asyncio.Queue()
         )
         # Which response, turn and input each event is about, worked out from
         # their order: nothing here names them (``InferredLifecycle``).
-        self._lifecycle = InferredLifecycle() if InferredLifecycle else None
+        self._lifecycle = InferredLifecycle()
         self._reply: asyncio.Task[None] | None = None
         self._turns: set[asyncio.Task[None]] = set()
         self._spoken = 0  # turns heard: each one's id, start to transcript
@@ -137,11 +137,8 @@ class CascadeConnection(RealtimeConnection):
         return self._model.model_name
 
     async def send(self, content: RealtimeInput) -> Any:
-        """What ``content`` asks of the call, and (on a Pydantic AI that
-        has lifecycles) the lifecycle events sending it settled."""
-        if self._lifecycle is None:
-            await self._take(content)
-            return None
+        """What ``content`` asks of the call, and the lifecycle events
+        sending it settled."""
         with self._lifecycle.sending(content):
             await self._take(content)
         return self._lifecycle.take_pending()
@@ -170,14 +167,8 @@ class CascadeConnection(RealtimeConnection):
             self._answer()
 
     def frames(self) -> Any:
-        """What the call does, a frame at a time (Pydantic AI 2.6x on)."""
-        assert self._lifecycle is not None
+        """What the call does, a frame at a time."""
         return self._lifecycle.frames(self._said())
-
-    def __aiter__(self) -> AsyncIterator[RealtimeCodecEvent]:
-        if self._lifecycle is None:
-            return self._said()
-        return super().__aiter__()
 
     async def _said(self) -> AsyncIterator[RealtimeCodecEvent]:
         while (event := await self._events.get()) is not None:
@@ -229,9 +220,30 @@ class CascadeConnection(RealtimeConnection):
 
     def _asked(self, words: str) -> ModelRequest:
         """Words of theirs (or a cue) into the history the model reads."""
+        self._forget_unsaid()  # one cut off before it was put right
         request = self._request(UserPromptPart(words))
         self._history.append(request)
         return request
+
+    def _sent_back(self, response: ModelResponse) -> bool:
+        """Whether ``response`` goes back to her instead of being said
+        (``unsaid``), its cost still told."""
+        text = response.text
+        fault = self._check.fault(text) if text and not response.tool_calls else None
+        if fault is None:
+            return False
+        back: list[ModelMessage] = [response, self._request(UserPromptPart(fault))]
+        self._unsaid += back
+        self._history += back
+        self._tell(SessionUsage(response.usage))
+        return True
+
+    def _forget_unsaid(self) -> None:
+        """What was sent back leaves the history: never said, and read again
+        it is an answer she gave and a caller's words that were not."""
+        gone = {id(message) for message in self._unsaid}
+        self._history = [m for m in self._history if id(m) not in gone]
+        self._unsaid = []
 
     def _request(self, *parts: Any) -> ModelRequest:
         return ModelRequest(parts=list(parts), instructions=self._instructions)
@@ -240,9 +252,9 @@ class CascadeConnection(RealtimeConnection):
         name = self._waiting.pop(result.tool_call_id, None)
         if name is None:
             return
-        self._returned.append(
-            ToolReturnPart(name, result.output, tool_call_id=result.tool_call_id)
-        )
+        part = ToolReturnPart(name, result.output, tool_call_id=result.tool_call_id)
+        part.outcome = "failed" if result.failed else "success"
+        self._returned.append(part)
         if not self._waiting:
             self._history.append(self._request(*self._returned))
             # Her goodbye is her last word: no answer, the turn done (asked,
@@ -303,49 +315,27 @@ class CascadeConnection(RealtimeConnection):
             self._tell(ResponseDone(interrupted=True))
 
     async def _replied(self) -> None:
-        """One answer: written by the brain, said a sentence at a time as it
-        comes; its tool calls handed to the session, which runs them and
-        sends their results back (``_tool_returned``)."""
+        """One answer: written whole by the brain, then said a sentence at a
+        time as heard (``as_heard``); its tool calls handed to the session,
+        which runs them and sends their results back."""
         self._owed = (
             False  # here, not where it is started: one stopped first owes it still
         )
         said: list[str] = []
-        pending = ""
         asked: ModelRequest | None = None
         if self._unasked:
             words = " ".join(self._unasked)
             self._unasked, self._told = [], False
             asked = self._asked(words)
-        brain = self._model.brain
-        messages = brain.prepare_messages(self._history)
-        self._staged(READING)
-        first = True
         try:
-            async with brain.request_stream(
-                messages, self._settings, self._parameters
-            ) as stream:
-                async for event in stream:
-                    if first:
-                        first = False
-                        # Its first token: read. A thought first is a stage.
-                        thinks = isinstance(event, PartStartEvent) and isinstance(
-                            event.part, ThinkingPart
-                        )
-                        self._staged(THINKING if thinks else None, tell=thinks)
-                    delta = text_of(event)
-                    if not delta:
-                        continue
-                    if self._stage[0] == THINKING:
-                        self._staged(None, tell=False)  # thought
-                    *whole, pending = ENDS.split(pending + delta)
-                    for sentence in filter(str.strip, whole):
-                        await self._voice.say(sentence, said)
-                if pending.strip():
-                    await self._voice.say(pending, said)
-                response = stream.get()
+            while self._sent_back(response := await self._written()):
+                pass
+            for sentence in filter(str.strip, ENDS.split(response.text or "")):
+                await self._voice.say(sentence, said)
         except asyncio.CancelledError:
             if said:
                 self._history.append(ModelResponse(parts=[TextPart(" ".join(said))]))
+                self._check.begin()
             else:  # unheard: asked again, with what comes next
                 if asked is not None:
                     self._history.remove(asked)
@@ -354,6 +344,9 @@ class CascadeConnection(RealtimeConnection):
             raise
         response = in_scripts(response, self._parameters)
         self._history.append(response)
+        if not response.tool_calls:
+            self._forget_unsaid()  # put right, and said
+            self._check.begin()
         calls = [p for p in response.parts if isinstance(p, ToolCallPart)]
         for call in calls:
             self._waiting[call.tool_call_id] = call.tool_name
@@ -368,6 +361,27 @@ class CascadeConnection(RealtimeConnection):
         self._tell(ResponseDone(finish_reason=response.finish_reason))
         self._reply = None
         self._answer()  # heard while it read
+
+    async def _written(self) -> ModelResponse:
+        """The brain's next answer, whole, its stages told on the way."""
+        brain = self._model.brain
+        messages = brain.prepare_messages(self._history)
+        self._staged(READING)
+        first = True
+        async with brain.request_stream(
+            messages, self._settings, self._parameters
+        ) as stream:
+            async for event in stream:
+                if first:
+                    first = False
+                    # Its first token: read. A thought first is a stage.
+                    thinks = isinstance(event, PartStartEvent) and isinstance(
+                        event.part, ThinkingPart
+                    )
+                    self._staged(THINKING if thinks else None, tell=thinks)
+                if text_of(event) and self._stage[0] == THINKING:
+                    self._staged(None, tell=False)  # thought
+            return as_heard(stream.get())
 
     def _staged(self, stage: str | None, *, tell: bool = True) -> None:
         """``stage`` starting (None: the last one over), to whoever watches

@@ -186,8 +186,8 @@ router.include_router(overseer_routes.router)
 @router.post(LOGIN, include_in_schema=False)
 async def login_submit(
     request: Request,
-    email: Annotated[str, Form()],
-    password: Annotated[str, Form()],
+    email: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
     next: Annotated[str, Form()] = "",
     user_service: UserService = Depends(get_user_service),
     refresh_service: RefreshService = Depends(get_refresh_service),
@@ -240,8 +240,8 @@ async def register_page(request: Request, next: str = "") -> HTMLResponse:
 @router.post("/register", include_in_schema=False)
 async def register_submit(
     request: Request,
-    email: Annotated[str, Form()],
-    password: Annotated[str, Form()],
+    email: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
     full_name: Annotated[str, Form()] = "",
     next: Annotated[str, Form()] = "",
     user_service: UserService = Depends(get_user_service),
@@ -274,10 +274,10 @@ async def register_submit(
         )
     except HTTPException as exc:
         if exc.status_code == 403:
-            return RedirectResponse(url="/register?error=closed", status_code=303)
+            return refused_sign_in("/register", "closed", next)
         if exc.status_code == 400:
-            return RedirectResponse(url="/register?error=exists", status_code=303)
-        return RedirectResponse(url="/register?error=invalid", status_code=303)
+            return refused_sign_in("/register", "exists", next)
+        return refused_sign_in("/register", "invalid", next)
     return redirect
 
 

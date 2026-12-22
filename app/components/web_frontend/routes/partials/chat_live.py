@@ -49,7 +49,7 @@ from app.services.ai.service import (
 )
 from app.services.shared.deps import get_optional_owner_user_id
 
-from .chat_live_lines import CUES, SEEN_CHARS, TIME_UP, opening, say
+from .chat_live_lines import CUES, SEEN_CHARS, TIME_UP, allowed, opening, say
 from .chat_live_relay import send, staging, tell
 
 # A mount's longest call (``ChatSurface.longest_call``): this long before
@@ -162,10 +162,6 @@ async def _carry(
 
     deaf_until = asyncio.get_running_loop().time() + DEAF_UNTIL_OPENED_SECONDS
 
-    async def speak() -> None:
-        async for chunk in session.stream_audio():
-            await ws.send_bytes(chunk)
-
     def heard(audio: bytes) -> bytes:
         """What the caller sent, or silence as long while she opens."""
         if asyncio.get_running_loop().time() > deaf_until:
@@ -202,7 +198,7 @@ async def _carry(
             elif cue := _cue(said):
                 await say(session, cue, as_app=as_app)
 
-    tasks = [asyncio.create_task(speak())]
+    tasks: list[asyncio.Task[Any]] = []
     if clock:
         tasks.append(asyncio.create_task(clock(session)))
     try:
@@ -391,7 +387,7 @@ def live_router(
                                 else None,
                                 see,
                                 as_app=as_app,
-                                opens=opens,
+                                opens=allowed(bound, opens),
                             ),
                             on_event=lambda event: tell(ws, event),
                             on_saved=saved,

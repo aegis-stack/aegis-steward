@@ -17,6 +17,7 @@ import inspect
 import threading
 from typing import Any
 
+from fastapi.routing import iter_route_contexts
 from starlette.applications import Starlette
 from starlette.routing import Route
 import yaml
@@ -25,6 +26,7 @@ from app.core import ownership, runtime, secrets, source_index
 from app.core.concurrency import background
 from app.core.constants import ComponentName, QueueName
 from app.core.ontology import calls, domain
+from app.core.ontology.declarations import keys_node, schedule_of
 from app.core.ontology.model import (
     ChangeNode,
     ContainerNode,
@@ -101,10 +103,10 @@ def with_app() -> SystemModel:
     ``current``'s, so the readers it serves (the ``ontology`` tool, asked
     from a shell) read it too."""
     global _kept
-    from app.integrations.main import create_integrated_app
+    from app.components.backend.main import app_or_built
 
     with _building:
-        _kept = system_model(create_integrated_app())
+        _kept = system_model(app_or_built())
     return _kept
 
 
@@ -206,16 +208,11 @@ def _routes(app: Starlette, placed: Placed) -> list[RouteNode]:
             path=route.path,
             **placed(route.endpoint),
         )
-        for route in app.routes
-        if isinstance(route, Route)
+        for route in iter_route_contexts(app.routes)
+        if isinstance(route.original_route, Route)
         for method in sorted(route.methods or ())
     }
     return list(found.values())
-
-
-def _schedule(trigger: dict[str, Any]) -> str:
-    """A trigger as written: ``trigger=cron hour=3``."""
-    return " ".join(f"{k}={v}" for k, v in trigger.items())
 
 
 def _jobs(placed: Placed) -> tuple[list[JobNode], list[JobNode]]:
@@ -229,11 +226,11 @@ def _jobs(placed: Placed) -> tuple[list[JobNode], list[JobNode]]:
 
     beat = JobNode(
         name=heartbeat.HEARTBEAT_JOB_ID,
-        schedule=_schedule(heartbeat.HEARTBEAT_TRIGGER),
+        schedule=schedule_of(heartbeat.HEARTBEAT_TRIGGER),
         **placed(heartbeat.touch_scheduler_heartbeat),
     )
     return [
-        JobNode(name=job.id, schedule=_schedule(job.trigger), **placed(job.func))
+        JobNode(name=job.id, schedule=schedule_of(job.trigger), **placed(job.func))
         for job in service_jobs()
     ], [beat]
 
@@ -269,15 +266,7 @@ def _keys(owned: Callable[[str], str | None], ids: set[str]) -> list[KeysNode]:
     from app.services.system import redis_keys
 
     return [
-        KeysNode(
-            name=family.pattern,
-            title=family.name,
-            purpose=family.purpose,
-            type=family.kind,
-            db=family.db,
-            owner=owned(module) or redis,
-            module=module,
-        )
+        keys_node(family, owned(module) or redis, module)
         for module, family in redis_keys.declared()
     ]
 

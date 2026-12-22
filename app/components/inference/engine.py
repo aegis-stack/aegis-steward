@@ -8,15 +8,21 @@ pages leave it out.
 
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, ClassVar, Self
+from pathlib import Path
+import re
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 from urllib.parse import urlsplit
 
+import anyio
 import httpx
 from pydantic import BaseModel, ConfigDict, computed_field, field_validator
 
 from app.components.inference.activity import get_inference_activity
 from app.components.inference.metrics import EngineMetrics, Series
 from app.core.log import logger
+
+if TYPE_CHECKING:
+    from app.components.inference.library import ModelLibrary
 
 # What a caller may ask of a model: warm it into memory, or free it.
 MODEL_ACTIONS = ("load", "unload")
@@ -157,6 +163,28 @@ async def _warm_if_chatting_on(model_name: str) -> None:
     await enqueue_warm(loaded=model_name)
 
 
+# What a restart engine's host side (``restart.Follower``) says for the
+# container, which cannot run its binary or see its process: the release
+# installed, and the model it is starting on until that one answers. And
+# for itself, the selection it last read, for when the database is not up.
+RELEASE = "version"
+STARTING = "starting"
+SELECTED = "selected"
+
+
+def host_file(name: str, kind: str) -> Path:
+    """Where engine ``name``'s host side says ``kind``, beside the pid file
+    ``make serve`` keeps (``.<name>.pid``)."""
+    return Path(f".{name}.{kind}")
+
+
+def _release(version: str) -> tuple[int, ...] | None:
+    """A release's leading numbers, compared as numbers (1.10 is past 1.9);
+    None for one with none."""
+    found = re.search(r"\d+(?:\.\d+)*", version)
+    return tuple(map(int, found[0].split("."))) if found else None
+
+
 class BaseInferenceEngine(ABC):
     """A local inference server, read and driven over HTTP."""
 
@@ -173,6 +201,16 @@ class BaseInferenceEngine(ABC):
     # The figures its own ``/metrics`` gives (``EngineMetrics`` field: the
     # series it writes); none where it serves none.
     METRICS: ClassVar[dict[str, Series]] = {}
+    # The release a model family needs, by a name in the model's id
+    # (lowercase): one older is refused before it serves (``cannot_serve``).
+    NEEDS: ClassVar[dict[str, str]] = {}
+    UPGRADE: ClassVar[str] = ""  # how a person upgrades it
+    # How it switches models: by loading another by name (False), or by
+    # being started again on it (True: it serves the one model it was
+    # started on, its ``MODEL_SETTING`` unless one is selected; its host
+    # side restarts it, ``restart``).
+    RESTARTS: ClassVar[bool] = False
+    MODEL_SETTING: ClassVar[str] = ""
 
     def __init__(
         self,
@@ -198,6 +236,55 @@ class BaseInferenceEngine(ABC):
         if not version:
             return cls.LABEL
         return f"{cls.LABEL} {'v' if version[0].isdigit() else ''}{version}"
+
+    @classmethod
+    async def installed_version(cls) -> str | None:
+        """The release installed, as its host side last said it
+        (``RELEASE``); None where it cannot say."""
+        return await cls.said(RELEASE)
+
+    @classmethod
+    async def said(cls, kind: str) -> str | None:
+        """What its host side last said of ``kind`` (``host_file``)."""
+        try:
+            said = await anyio.Path(host_file(cls.NAME, kind)).read_text()
+        except OSError:
+            return None
+        return said.strip() or None
+
+    @classmethod
+    def env_model(cls) -> str:
+        """The model it serves where none is selected (``MODEL_SETTING``)."""
+        from app.core.config import settings
+
+        return getattr(settings, cls.MODEL_SETTING)
+
+    @classmethod
+    def library(cls) -> ModelLibrary | None:
+        """How its models are listed, downloaded and removed on its machine
+        (``library``); None for an engine that has no such thing here."""
+        return None
+
+    @classmethod
+    def starts_on(cls, model: str) -> bool:
+        """Whether ``model`` names one it can be started on, not yet served
+        (a restart engine's); a load engine serves what it has."""
+        return False
+
+    @classmethod
+    async def cannot_serve(cls, model: str) -> str | None:
+        """Why the installed engine cannot serve ``model`` (its family needs
+        a later release, ``NEEDS``), said before it starts and downloads
+        the weights; None when it can, or cannot tell."""
+        needs = next((v for k, v in cls.NEEDS.items() if k in model.lower()), None)
+        if needs is None or (have := await cls.installed_version()) is None:
+            return None
+        if (release := _release(have)) is None or release >= (_release(needs) or ()):
+            return None
+        return (
+            f"{model} needs {cls.LABEL} {needs} or newer, and {cls.titled(have)} "
+            f"is installed: {cls.UPGRADE}"
+        )
 
     @classmethod
     def configured_url(cls) -> str:
@@ -284,13 +371,15 @@ class BaseInferenceEngine(ABC):
         """Why a turn on ``model`` has not answered yet, said as its state
         (the composer's chip already names the model): "loading" while it
         is not in memory, a wait that ends on its own; "thinking" once it is.
-        None when the server does not answer. Asked while a turn is quiet,
-        so one read (``_holds``), never the whole status."""
+        None when the server does not answer, unless its host side is
+        starting it on another model (``STARTING``): "loading" then too.
+        Asked while a turn is quiet, so one read (``_holds``), never the
+        whole status."""
         try:
             async with self._client() as client:
                 warm = await self._holds(client, model)
         except httpx.HTTPError, ValueError:
-            return None
+            return "loading" if await self.said(STARTING) else None
         return "thinking" if warm else "loading"
 
     async def move(self, action: str, model_name: str) -> bool:

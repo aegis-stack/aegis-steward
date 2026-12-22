@@ -15,21 +15,21 @@ from app.core.ontology import system_model
 from app.core.tools import result_data
 from app.services.ai.domains.chat.prompts import build_system_prompt
 from app.services.finance.domains.detection.analyst import prompts
-from app.services.system import tools
+from app.services.system import ontology_reads
 
 Ask = Callable[..., Awaitable[dict[str, Any]]]
 
 
 @pytest.fixture
 def ask(app: FastAPI, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Ask:
-    """``tools.ontology`` over this app's whole model, as a chat user
+    """``ontology_reads.ontology`` over this app's whole model, as a chat user
     (not an admin) asks it."""
     model = system_model(app)
     monkeypatch.setattr("app.core.ontology.system.current", lambda _=None: model)
     monkeypatch.setattr(settings, "AUTH_ENABLED", True)
 
     async def asked(**kwargs: Any) -> dict[str, Any]:
-        return result_data(await tools.ontology(**kwargs))
+        return result_data(await ontology_reads.ontology(**kwargs))
 
     return asked
 
@@ -83,9 +83,10 @@ async def test_what_a_split_belongs_to(ask: Ask) -> None:
     reason="46 Steward change types (finance_type) set no object, description "
     "or payload field descriptions yet"
 )
+@pytest.mark.queryspy(threshold=3)  # two asks in turn: 2 by design
 async def test_which_changes_change_a_transaction(ask: Ask) -> None:
     found = await ask(kind="change")
-    full = [await ask(node=n["id"]) for n in found["nodes"]]
+    full = (await ask(node=[n["id"] for n in found["nodes"]]))["answers"]
     on_transaction = {
         f["node"]["name"]
         for f in full

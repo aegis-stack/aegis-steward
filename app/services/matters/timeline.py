@@ -153,7 +153,7 @@ async def _asked(db: AsyncSession, matter_id: int) -> list[dict[str, Any] | None
     not an ask that keeps being answered.
     """
     from app.services.matters.evidence import satisfied_by_many
-    from app.services.matters.requests import RequestService
+    from app.services.matters.requests import RequestService, standing
 
     service = RequestService(db)
     requests = await service.for_matter(matter_id)
@@ -169,7 +169,7 @@ async def _asked(db: AsyncSession, matter_id: int) -> list[dict[str, Any] | None
         if links
     }
 
-    counted = {one: len(items_of.get(one, [])) for one in ids}
+    counted = {one: standing(items_of.get(one, []))[1] for one in ids}
     moments = []
     for request in requests:
         asks = counted.get(request.id, 0)

@@ -6,12 +6,15 @@ saves each one); and the tool a call ends on (``end_call``)."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 import time
 from typing import Any
 
+from pydantic_ai import RunContext, ToolFailed
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
+    ModelResponse,
     PartDeltaEvent,
     PartEndEvent,
     RealtimeInputSpeechEndEvent,
@@ -19,25 +22,59 @@ from pydantic_ai.messages import (
     RealtimeTurnCompleteEvent,
     SpeechPart,
     SpeechPartDelta,
+    TextPart,
 )
 
 from app.services.ai.domains.chat.cards import attach_cards
+from app.services.ai.domains.voice.cascade.words import without_offer
 from app.services.ai.domains.voice.lines import line
 from app.services.ai.models import MessageRole
 from app.services.ai.service.trace import record_tool_call, record_tool_result
 
 
-def end_call() -> str:
+def end_call(ctx: RunContext[Any]) -> str:
     """End the call. Use it once they have said they are done - a goodbye,
     "that's all", thanks with nothing more to ask - right after your short
     goodbye, and say nothing after it. Never on a turn with no words of
     theirs in it (a noise, a breath, your own voice heard back): that is
     not a goodbye, so carry on or ask what they meant."""
+    # Not before they are heard, on every engine: a caller's turn is in the
+    # call from their first sound; the opening's cue and a seeded thread are
+    # text. A failure, not a retry: a second retry ends the call in error.
+    if not any(
+        isinstance(part, SpeechPart) and part.speaker == "user"
+        for message in ctx.messages
+        for part in message.parts
+    ):
+        raise ToolFailed(line("end_call_unheard"))
     return line("end_call")
 
 
 # The tool a call ends on (``realtime_calls.CALL_TOOLS``).
 END_CALL = end_call.__name__
+
+
+def as_heard(response: ModelResponse) -> ModelResponse:
+    """``response`` as a chain call says it: words written beside a tool
+    call are her working, not an answer, so they are dropped (each was
+    said, and the caller heard her think it through, 2026-12-13), except
+    her goodbye beside ``end_call``; and so is the offer an answer closes on
+    (``without_offer``). Kept so, the history she reads holds only what was
+    said."""
+    if not response.tool_calls:
+        return replace(
+            response,
+            parts=[
+                replace(part, content=without_offer(part.content))
+                if isinstance(part, TextPart)
+                else part
+                for part in response.parts
+            ],
+        )
+    if all(call.tool_name == END_CALL for call in response.tool_calls):
+        return response
+    kept = [part for part in response.parts if not isinstance(part, TextPart)]
+    return replace(response, parts=kept)
 
 
 class TurnLog:
@@ -128,9 +165,11 @@ async def save_turn(
     provider: str,
     usage: dict[str, Any] | None = None,
     interrupted: bool = False,
+    agent: str | None = None,
 ) -> None:
     """The turn into the conversation, as a typed turn is kept: ``usage``
-    is its share of the call (tokens and cost), for its footer. A turn the
+    is its share of the call (tokens and cost), for its footer, ``agent``
+    the one the call named to answer it (its drawer opens that one). A turn the
     call dropped in the middle of is ``interrupted``, and keeps what was
     asked so the next call can pick it up (``resumed``)."""
     conversation = await ai.get_conversation(conversation_id)
@@ -147,6 +186,8 @@ async def save_turn(
     if trace:
         metadata["tool_trace"] = trace
     metadata.update(usage or {})
+    if agent:
+        metadata["agent"] = {"slug": agent}
     if interrupted:
         metadata.update(interrupted=True, asked=heard)
     conversation.add_message(MessageRole.ASSISTANT, said, metadata=metadata)

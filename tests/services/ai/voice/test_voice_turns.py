@@ -62,7 +62,6 @@ def _voiced(service: AIService) -> tuple[FakeSTT, FakeTTS]:
     return stt, tts
 
 
-
 @pytest.mark.asyncio
 # Two turns, so every per-turn query (the agent row, its context modules)
 # runs exactly twice by design; three would still be an N+1 inside a turn.
@@ -154,7 +153,6 @@ async def test_a_spoken_turn_is_the_typed_turn(
     assert stt.calls[0][1] == OWNER
     assert tts.calls[0][1] == OWNER
     assert spoken.audio_response == b"mp3"
-
 
 
 @pytest.mark.asyncio

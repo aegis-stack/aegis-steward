@@ -347,6 +347,25 @@ class TestCachedStaticFiles:
         assert response.headers["cache-control"] == "public, max-age=3600"
 
 
+class TestStaticFile:
+    """A static URL read back as its file, for a page loaded with no server
+    behind it (the meeting bot's picture of a card)."""
+
+    def test_a_static_url_is_its_file_in_the_static_folder(self) -> None:
+        css = web_assets.STATIC_DIR / "css" / "app.css"
+        css.parent.mkdir(parents=True)
+        css.write_text("body{}")
+
+        assert web_assets.static_file("/static/css/app.css?v=1") == css.resolve()
+
+    @pytest.mark.parametrize(
+        "url",
+        ["/static/../../core/config.py", "/static/nothing-here.css", "/elsewhere"],
+    )
+    def test_nothing_outside_it_is_served(self, url: str) -> None:
+        assert web_assets.static_file(url) is None
+
+
 class TestRoot:
     def test_redirects_to_overview(self) -> None:
         """There is no landing page; the app opens on Overview."""

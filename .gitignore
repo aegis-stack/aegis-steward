@@ -55,7 +55,7 @@ coverage.xml
 # Django stuff:
 *.log
 .kokoro.pid
-.splash.pid
+.splash.*
 local_settings.py
 db.sqlite3
 

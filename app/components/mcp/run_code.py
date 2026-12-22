@@ -14,6 +14,7 @@ so the activity shows what a client looked at, not only that it ran one.
 """
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -33,7 +34,6 @@ from pydantic_ai.usage import UsageLimits
 
 from app.core.tools import RUN_CODE, result_text
 from app.services.ai.service import (
-    CODE_MODE_TOOL_CALLS_LIMIT,
     AgentConfig,
     agent_capabilities,
     resolve_tools,
@@ -43,6 +43,8 @@ from app.services.ai.service.trace import call_args_preview, sandbox_calls
 from .server import TEXT_CAP, McpStep, reachable, sandbox_steps
 
 NAME = RUN_CODE
+# A client's script is one run: the lookups it may make.
+LOOKUPS_LIMIT = 16
 # Each MCP call is its own run: no state for `restart` to reset.
 FRESH = "Over MCP every call starts fresh: nothing carries over from an earlier call."
 
@@ -68,6 +70,7 @@ def _agent(
 ) -> Agent:
     """A code-mode agent over ``reads`` whose model sends ``code`` once (or,
     with None, sends nothing), noting the tools it was offered in ``seen``."""
+    from pydantic_ai_harness import CodeMode  # the sandbox: loaded with use
 
     def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         seen.update({tool.name: tool for tool in info.function_tools})
@@ -75,7 +78,21 @@ def _agent(
             return ModelResponse(parts=[TextPart("done")])
         return ModelResponse(parts=[ToolCallPart(NAME, {"code": code})])
 
-    config = AgentConfig(
+    return Agent(
+        FunctionModel(model),
+        tools=resolve_tools(reads),
+        capabilities=[
+            # The functions go in the description, not the instructions: a
+            # client reads only the tool.
+            replace(c, dynamic_catalog=False) if isinstance(c, CodeMode) else c
+            for c in agent_capabilities(_config(reads))
+        ],
+    )
+
+
+def _config(reads: Sequence[str]) -> AgentConfig:
+    """A code-mode agent over ``reads``, as chat's are built."""
+    return AgentConfig(
         slug="mcp",
         name="MCP",
         system_prompt="",
@@ -85,17 +102,12 @@ def _agent(
         tool_names=tuple(reads),
         code_mode=True,
     )
-    return Agent(
-        FunctionModel(model),
-        tools=resolve_tools(reads),
-        capabilities=agent_capabilities(config),
-    )
 
 
 async def run(reads: Sequence[str], code: str) -> Any:
     """Run a client's script against ``reads``: what it returns, or a tool
     error saying what was wrong with it."""
-    limits = UsageLimits(tool_calls_limit=CODE_MODE_TOOL_CALLS_LIMIT)
+    limits = UsageLimits(tool_calls_limit=LOOKUPS_LIMIT)
     result = await _agent(reads, code, {}).run(NAME, usage_limits=limits)
     outcome = _outcome(result.all_messages())
     if isinstance(outcome, ToolReturnPart) and outcome.outcome == "success":

@@ -1,4 +1,3 @@
-
 """Tests for scheduler execution-history logging (execution_log.py)."""
 
 from contextlib import contextmanager
@@ -149,4 +148,3 @@ def test_the_listeners_writes_run_off_its_loop_in_order(
 
     assert seen[0][1] is not threading.current_thread()
     assert seen[1:] == [("finished", 7), ("pruned", "job1")]
-

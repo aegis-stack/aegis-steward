@@ -20,7 +20,13 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services.matters.models import ITEM_KINDS, Request, RequestItem
-from app.services.matters.requests import SETTLED, RequestService, overdue, standing
+from app.services.matters.requests import (
+    SETTLED,
+    RequestService,
+    demand,
+    overdue,
+    standing,
+)
 
 
 async def drawn(
@@ -96,7 +102,7 @@ def steps(
     order: list[str] = []
     grouped: dict[str, list[dict[str, Any]]] = {}
     for item in items:
-        key = item.option_group or f"item:{item.id}"
+        key = demand(item)
         if key not in grouped:
             grouped[key] = []
             order.append(key)

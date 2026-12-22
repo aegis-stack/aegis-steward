@@ -25,7 +25,12 @@ from typing import TypeVar
 
 from app.core.constants import ComponentName, ServiceName
 from app.core.parts import Category
-from app.core.source_functions import Function, functions, registered_tools
+from app.core.source_functions import (
+    Function,
+    assigned,
+    functions,
+    registered_tools,
+)
 
 ROOT = Path(__file__).resolve().parents[2]  # the project's: where ``app`` is
 # The enums a ``Declared`` constant may name a member of.
@@ -209,15 +214,10 @@ def _value(node: ast.expr) -> str | None:
 def _declared(tree: ast.Module) -> Declared:
     """What the module's top-level ``FRONTS``, ``PART_OF`` and
     ``CATEGORY`` say."""
-    found: dict[str, str] = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and (value := _value(node.value)):
-            found |= {
-                t.id.lower(): value
-                for t in node.targets
-                if isinstance(t, ast.Name) and t.id in DECLARED
-            }
-    return Declared(**found)
+    found = {name: assigned(tree.body, name) for name in DECLARED}
+    return Declared(
+        **{k.lower(): v for k, node in found.items() if node and (v := _value(node))}
+    )
 
 
 Kept = TypeVar("Kept")
@@ -396,7 +396,7 @@ def resolve(modules: Index, module: str, name: str) -> Symbol | None:
     return None
 
 
-def _meaning(modules: Index, module: str, chain: Chain) -> Symbol | None:
+def meaning(modules: Index, module: str, chain: Chain) -> Symbol | None:
     """What ``chain`` means in ``module``: ``store.put`` through its module."""
     found = resolve(modules, module, chain[0])
     if len(chain) == 2:
@@ -466,7 +466,7 @@ def symbol_at(
         return None
     if hit.module:
         return hit.module, ((hit.module, None) if hit.module in modules else None)
-    return ".".join(hit.chain), _meaning(modules, name, hit.chain)
+    return ".".join(hit.chain), meaning(modules, name, hit.chain)
 
 
 def _may_name(module: Module, chain: Chain, word: str) -> bool:
@@ -490,7 +490,7 @@ def references(modules: Index, symbol: Symbol) -> list[Place]:
         for chain, lines in found.uses.items():
             if (
                 _may_name(found, chain, word)
-                and _meaning(modules, found.name, chain) == symbol
+                and meaning(modules, found.name, chain) == symbol
             ):
                 places.update(found.place(line) for line in lines)
     if (start := definition(modules, symbol)) and member is not None:

@@ -405,6 +405,17 @@ def overdue(request: Request, today: date | None = None) -> bool:
     return request.due_on < (today or today_utc())
 
 
+def demand(item: RequestItem) -> str:
+    """What an item answers: its group of alternatives, else itself."""
+    return item.option_group or f"item:{item.id}"
+
+
+def needed(items: list[RequestItem]) -> list[RequestItem]:
+    """The items nothing settles yet, by themselves or by an alternative."""
+    done = {demand(item) for item in items if item.status in SETTLED}
+    return [item for item in items if demand(item) not in done]
+
+
 def standing(items: list[RequestItem]) -> tuple[int, int]:
     """(settled, total) - what a page says without counting twice.
 
@@ -413,11 +424,8 @@ def standing(items: list[RequestItem]) -> tuple[int, int]:
     answer one demand, and "1 of 5" on a letter that asked for three
     things is a page arguing with the letter.
     """
-    units: dict[str, bool] = {}
-    for item in items:
-        key = item.option_group or f"item:{item.id}"
-        units[key] = units.get(key, False) or item.status in SETTLED
-    return sum(1 for done in units.values() if done), len(units)
+    total = len({demand(item) for item in items})
+    return total - len({demand(item) for item in needed(items)}), total
 
 
 assert set(SETTLED) <= set(ITEM_STATUSES)

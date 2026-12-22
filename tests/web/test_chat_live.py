@@ -23,11 +23,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
+    FunctionToolResultEvent,
     PartEndEvent,
     PartStartEvent,
     RealtimeTurnCompleteEvent,
     SpeechPart,
     ToolCallPart,
+    ToolReturnPart,
 )
 import pytest
 from starlette.websockets import WebSocketDisconnect
@@ -46,7 +48,7 @@ from app.services.ai.domains.voice import realtime_calls
 from app.services.ai.domains.voice.lines import line
 from app.services.shared.deps import get_optional_owner_user_id
 from tests._pages import LANDING
-from tests._realtime import ENGINE, VOICE, FakeRealtime
+from tests._realtime import ENGINE, VOICE, FakeRealtime, FakeSession
 from tests.web.dom import none, one
 from tests.web.overseer import AI, sign_in, status_with
 
@@ -76,6 +78,8 @@ def client(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def gemini(monkeypatch: pytest.MonkeyPatch) -> FakeRealtime:
     """A call on Gemini Live, its session played by a fake: you say hi, a
     step runs, it answers, and it ends the call."""
+    # the page has her voice from her events
+    monkeypatch.setattr(FakeSession, "voiced", True)
     fake = FakeRealtime(
         [
             PartStartEvent(index=0, part=SpeechPart(speaker="user", transcript="")),
@@ -93,6 +97,11 @@ def gemini(monkeypatch: pytest.MonkeyPatch) -> FakeRealtime:
             FunctionToolCallEvent(
                 part=ToolCallPart(
                     tool_name=realtime_calls.END_CALL, args={}, tool_call_id="e1"
+                )
+            ),
+            FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name=realtime_calls.END_CALL, content="", tool_call_id="e1"
                 )
             ),
             RealtimeTurnCompleteEvent(),
@@ -920,6 +929,19 @@ def test_a_cue_that_is_not_one_says_nothing() -> None:
     assert chat_live._cue(chat_live._said('{"line": "say something rude"}')) is None
 
 
+class Page:
+    """The call's page, as the relay sees it: what it was told, in order."""
+
+    def __init__(self) -> None:
+        self.told: list[object] = []
+
+    async def send_json(self, message: dict[str, object]) -> None:
+        self.told.append(message)
+
+    async def send_bytes(self, data: bytes) -> None:
+        self.told.append(data)
+
+
 async def test_your_speech_is_relayed_from_its_first_sound() -> None:
     """OpenAI and xAI report speech onset before any transcript: a long
     sentence is you talking, not quiet the page counts toward a check-in."""
@@ -928,15 +950,25 @@ async def test_your_speech_is_relayed_from_its_first_sound() -> None:
         RealtimeInputSpeechStartEvent,
     )
 
-    told: list[dict[str, object]] = []
+    page = Page()
 
-    class Page:
-        async def send_json(self, message: dict[str, object]) -> None:
-            told.append(message)
+    await chat_live_relay.tell(page, RealtimeInputSpeechStartEvent())  # type: ignore[arg-type]
+    await chat_live_relay.tell(page, RealtimeInputSpeechEndEvent())  # type: ignore[arg-type]
+    assert page.told == [{"type": "onset"}, {"type": "turn_end"}]
 
-    await chat_live_relay.tell(Page(), RealtimeInputSpeechStartEvent())  # type: ignore[arg-type]
-    await chat_live_relay.tell(Page(), RealtimeInputSpeechEndEvent())  # type: ignore[arg-type]
-    assert told == [{"type": "onset"}, {"type": "turn_end"}]
+
+async def test_a_refused_end_call_leaves_the_call_up() -> None:
+    """The page hangs up on ``end_call``'s result, not on her asking: a
+    refused one, and the asking itself, send nothing (an accepted one hangs
+    up: ``TestTheCall``)."""
+    name, page = realtime_calls.END_CALL, Page()
+    asked = ToolCallPart(tool_name=name, args={}, tool_call_id="e1")
+    refused = ToolReturnPart(
+        tool_name=name, content="Wait.", tool_call_id="e1", outcome="failed"
+    )
+    await chat_live_relay.tell(page, FunctionToolCallEvent(part=asked))  # type: ignore[arg-type]
+    await chat_live_relay.tell(page, FunctionToolResultEvent(part=refused))  # type: ignore[arg-type]
+    assert page.told == []
 
 
 async def test_her_words_reach_the_page_as_she_says_them() -> None:
@@ -944,11 +976,7 @@ async def test_her_words_reach_the_page_as_she_says_them() -> None:
     follow what she names; your words are not hers to follow."""
     from pydantic_ai.messages import PartDeltaEvent, SpeechPartDelta
 
-    told: list[dict[str, object]] = []
-
-    class Page:
-        async def send_json(self, message: dict[str, object]) -> None:
-            told.append(message)
+    page = Page()
 
     def delta(speaker: str, transcript: str | None) -> PartDeltaEvent:
         part = SpeechPartDelta(speaker=speaker, transcript=transcript)  # type: ignore[arg-type]
@@ -960,11 +988,32 @@ async def test_her_words_reach_the_page_as_she_says_them() -> None:
         delta("assistant", None),  # audio only
         delta("user", "and you"),
     ):
-        await chat_live_relay.tell(Page(), event)  # type: ignore[arg-type]
-    assert told == [
+        await chat_live_relay.tell(page, event)  # type: ignore[arg-type]
+    assert page.told == [
         {"type": "saying", "text": "First the"},
         {"type": "saying", "text": "First the Server"},
     ]
+
+
+async def test_her_voice_reaches_the_page_in_step_with_her_words() -> None:
+    """Her voice goes out with her words, in the order she makes them: a
+    sentence's words ahead of its audio, so the page lights what she names
+    as that audio plays. Sent apart, the two raced, and a part lit seconds
+    after she named it."""
+    from pydantic_ai.messages import PartDeltaEvent, SpeechPartDelta
+
+    page = Page()
+
+    def delta(**said: object) -> PartDeltaEvent:
+        part = SpeechPartDelta(speaker="assistant", **said)  # type: ignore[arg-type]
+        return PartDeltaEvent(index=0, delta=part)
+
+    for event in (
+        delta(transcript_delta="The Server", transcript="The Server"),
+        delta(audio_chunk=b"\x01\x02"),
+    ):
+        await chat_live_relay.tell(page, event)  # type: ignore[arg-type]
+    assert page.told == [{"type": "saying", "text": "The Server"}, b"\x01\x02"]
 
 
 async def test_each_stage_of_a_local_call_reaches_the_page_as_a_step() -> None:
@@ -973,32 +1022,24 @@ async def test_each_stage_of_a_local_call_reaches_the_page_as_a_step() -> None:
     it sat on "working" for minutes with no word of why (2026-11-21)."""
     from app.services.ai.service import call_stages
 
-    told: list[dict[str, object]] = []
+    page = Page()
 
-    class Page:
-        async def send_json(self, message: dict[str, object]) -> None:
-            told.append(message)
-
-    with chat_live_relay.staging(Page()):  # type: ignore[arg-type]
+    with chat_live_relay.staging(page):  # type: ignore[arg-type]
         call_stages.tell("Hearing you")
         call_stages.tell(None)
         await asyncio.sleep(0)
-    assert told == [{"type": "working", "label": "Hearing you"}, {"type": "done"}]
+    assert page.told == [{"type": "working", "label": "Hearing you"}, {"type": "done"}]
 
 
 async def test_a_voice_that_stops_on_a_call_is_told_to_the_page() -> None:
     from app.services.ai.service import call_notices
 
-    told: list[dict[str, object]] = []
+    page = Page()
 
-    class Page:
-        async def send_json(self, message: dict[str, object]) -> None:
-            told.append(message)
-
-    with chat_live_relay.staging(Page()):  # type: ignore[arg-type]
+    with chat_live_relay.staging(page):  # type: ignore[arg-type]
         call_notices.tell("mlx-audio stopped: Illiana Qwen cannot speak")
         await asyncio.sleep(0)
-    assert told == [
+    assert page.told == [
         {"type": "notice", "text": "mlx-audio stopped: Illiana Qwen cannot speak"}
     ]
 

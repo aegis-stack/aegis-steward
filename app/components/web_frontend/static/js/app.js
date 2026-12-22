@@ -215,7 +215,9 @@ document.addEventListener('click', (event) => {
 function unpin(holder) {
   if (pinned && holder.contains(pinned)) pinned.removeAttribute('open');
 }
-document.addEventListener('scroll', (event) => unpin(event.target), true);
+document.addEventListener('scroll', (event) => {
+  if (!keepScroll(event.target)) unpin(event.target);
+}, true);
 window.addEventListener('resize', () => unpin(document));
 
 // A moment the server keeps in UTC, read in the viewer's own clock: the
@@ -370,6 +372,60 @@ function restoreRows(root) {
     if (openRows[row.dataset.row]) row.setAttribute('data-open', '');
   }
 }
+// The menu open in a row (``data-dropdown="key"``) stays open the same way:
+// a download's progress re-sends its table as it moves.
+let openMenu = '';
+document.addEventListener('toggle', ({ target }) => {
+  const key = target.matches?.('details[data-dropdown]') && target.dataset.dropdown;
+  if (!key) return;
+  if (target.open) openMenu = key;
+  else if (openMenu === key) openMenu = '';
+}, true);
+function restoreMenu(root) {
+  if (!openMenu) return;
+  for (const menu of root.querySelectorAll('details[data-dropdown]')) {
+    if (menu.dataset.dropdown === openMenu) menu.setAttribute('open', '');
+  }
+}
+// A box of rows (``data-keeps-scroll``, a dense ``data_table``), by the id
+// it is under, stays where it was scrolled to when the same rows are sent
+// again, in any order; others (a new search) start at the top.
+const scrolls = {};
+const boxId = (box) => box.closest('[id]')?.id;
+const rowNames = (box) => [...box.querySelectorAll('tbody tr')]
+  .map((tr) => tr.cells[0]?.textContent.trim()).sort().join('\n');
+// Whether a scroll was only ``restoreScroll`` putting a box back.
+function keepScroll(box) {
+  if (!box.matches?.('[data-keeps-scroll]')) return false;
+  const { scrollTop: top, scrollLeft: left } = box;
+  const kept = scrolls[boxId(box)];
+  if (kept?.box === box && kept.top === top && kept.left === left) return true;
+  scrolls[boxId(box)] = { box, top, left };
+  return false;
+}
+function restoreScroll(root) {
+  for (const box of root.querySelectorAll('[data-keeps-scroll]')) {
+    const kept = scrolls[boxId(box)];
+    if (!kept || kept.box === box || rowNames(kept.box) !== rowNames(box)) continue;
+    box.scrollTop = kept.top;
+    box.scrollLeft = kept.left;
+    scrolls[boxId(box)] = { box, top: box.scrollTop, left: box.scrollLeft };
+  }
+}
+// The control in such a box that has the keyboard (a heading's sort, a row's
+// menu, an entry in it) has it again in the box sent in its place.
+let focused = null;
+const controlName = (el) => `${el.closest('[data-dropdown]')?.dataset.dropdown}|${el.textContent.trim()}`;
+document.addEventListener('focusin', ({ target }) => {
+  const box = target.closest('[data-keeps-scroll]');
+  focused = box && { box, id: boxId(box), name: controlName(target) };
+});
+document.addEventListener('pointerdown', () => { focused = null; }, true);
+function restoreFocus() {
+  if (!focused || focused.box.isConnected || document.activeElement !== document.body) return;
+  const again = document.getElementById(focused.id)?.querySelectorAll('[data-keeps-scroll] :is(a, button, summary)');
+  [...(again || [])].find((el) => controlName(el) === focused.name)?.focus({ preventScroll: true });
+}
 // A box that follows what it holds (``data-follow="name"``, a run's session
 // over SSE) stays at its newest as it grows, unless the reader scrolled up
 // to read: where they were is kept by name across the swaps that redraw it.
@@ -397,6 +453,9 @@ function restoreView(root) {
   restoreTabs(root);
   restoreFolds(root);
   restoreRows(root);
+  restoreScroll(root);
+  restoreMenu(root);
+  restoreFocus();
   restoreFollow(root);
 }
 document.body.addEventListener('htmx:load', (event) => restoreView(event.detail.elt));
@@ -593,33 +652,35 @@ document.body.addEventListener('htmx:afterSwap', (event) => {
     if (drawer && !drawer.open) drawer.show();
   }
 });
-// A map marked ``data-fit-whole`` (partials/chat/cards/path.html) shows
-// whole where it is: a map is HTML laid out at its own size, so it is
-// zoomed down to its holder's width, and in the open dialog to the height
-// the dialog's body shows too, never up. Those within what a swap settled
-// are fitted (not every card on every stream's swap), all of them again on
-// a resize, once a frame.
-const fitWhole = (within = document) => {
-  const body = document.getElementById('dialog-body');
-  for (const whole of within.querySelectorAll('[data-fit-whole]')) {
-    whole.style.zoom = 1;
-    if (!whole.clientWidth) continue; // not shown
-    // Its full width: a map wider than its holder scrolls in its own frame
-    // (_overview_map.html), which hides that overflow from ``whole``.
-    const hidden = Math.max(0, ...[...whole.querySelectorAll('[data-map]')].map(({ parentElement: frame }) => frame.scrollWidth - frame.clientWidth));
-    // In the dialog, the height its body shows (layout.html caps it, and it
-    // scrolls past that), less what else it holds (the card's header).
-    const room = body?.contains(whole) ? body.clientHeight - (body.scrollHeight - whole.offsetHeight) : Infinity;
-    whole.style.zoom = Math.min(1, whole.clientWidth / (whole.scrollWidth + hidden), room / whole.scrollHeight);
-  }
+// A map marked ``data-fit-whole`` (partials/chat/cards/_frame.html) shows
+// whole: a map is HTML laid out at its own size, so it is zoomed down to
+// ``room`` (its height to fill; its own box's when none), both ways and
+// never up, at any window size or zoom level. The open dialog fits one to
+// what the window leaves it, again on every resize; the call's stage
+// (stage.js) to its panel, again as that resizes.
+window.fitWhole = (whole, room = null) => {
+  const map = whole?.firstElementChild;
+  if (!map) return;
+  map.style.zoom = 1;
+  // A map wider than its holder scrolls in its own frame (_overview_map.html),
+  // which hides that overflow from ``map``.
+  const hidden = Math.max(0, ...[...map.querySelectorAll('[data-map]')].map(({ parentElement: frame }) => frame.scrollWidth - frame.clientWidth));
+  const pad = parseFloat(getComputedStyle(whole).paddingTop) * 2;
+  const tall = (room ?? whole.clientHeight) - pad;
+  map.style.zoom = Math.min(1, (whole.clientWidth - pad) / (map.scrollWidth + hidden), tall / map.scrollHeight);
 };
-document.body.addEventListener('htmx:afterSettle', (event) => fitWhole(event.detail.elt));
-let refit = 0;
-window.addEventListener('resize', () => {
-  cancelAnimationFrame(refit);
-  refit = requestAnimationFrame(() => fitWhole());
+const fitDialog = () => {
+  const dialog = document.getElementById('dialog');
+  const whole = dialog?.open && dialog.querySelector('[data-fit-whole]');
+  if (!whole) return;
+  // What else the dialog holds (the card's header), and the margin a
+  // modal keeps from the window's edges.
+  window.fitWhole(whole, window.innerHeight - 40 - (dialog.scrollHeight - whole.offsetHeight));
+};
+document.body.addEventListener('htmx:afterSettle', (event) => {
+  if (event.detail.target?.id === 'dialog-body') fitDialog();
 });
-fitWhole();
+window.addEventListener('resize', fitDialog);
 // A dialog's address opened directly arrives here as ?dialog=<its path>
 // (rendering.dialog): open it over the page, and drop the param so a
 // reload does not open it again. Same-origin paths only.
