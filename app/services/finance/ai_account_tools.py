@@ -18,6 +18,7 @@ from typing import Any
 
 from app.core.db import get_async_session
 from app.core.tools import register_tool
+from app.services.finance.domains.detection.insights.formatting import month_key
 from app.services.finance.domains.investments.securities import list_current_holdings
 from app.services.finance.domains.ledger.accounts import (
     account_transaction_totals,
@@ -25,12 +26,17 @@ from app.services.finance.domains.ledger.accounts import (
     liability_details,
 )
 from app.services.finance.domains.ledger.net_worth_rule import counts_in_net_worth
+from app.services.finance.domains.ledger.networth import get_net_worth_series
 from app.services.finance.domains.ledger.properties import (
     PROPERTY_ACCOUNT_TYPE,
     property_metadata,
     secured_position,
 )
-from app.services.finance.domains.ledger.queries.accounts import EVERYONE, accounts_page
+from app.services.finance.domains.ledger.queries.accounts import (
+    EVERYONE,
+    HOUSEHOLD,
+    accounts_page,
+)
 from app.services.finance.domains.ledger.subjects import subject_filter
 from app.services.finance.domains.ledger.valuations import preferred_valuation_row
 from app.services.finance.domains.planning.envelope_tags import tag_names
@@ -40,6 +46,7 @@ from app.services.finance.domains.planning.recurring.upcoming import (
     scheduled_by_account,
 )
 from app.services.finance.schemas.agent_tools import Account, Accounts, Holding
+from app.services.finance.utils import current_date
 
 
 async def _named(
@@ -110,8 +117,13 @@ async def accounts(whose: str = "ours") -> Accounts:
                 print(a["name"], a["balance_usd"])
 
     and the answer is in what it prints: never add up the balances yourself.
+    'net_worth_by_month_cents' is how ours has moved: the last figure on
+    record of each month of the past year, {'2026-10': ...}, oldest first,
+    this month's as it stands; empty where ``whose`` is someone else.
     """
     async with get_async_session() as session:
+        ours = subject_filter(whose) in (HOUSEHOLD, EVERYONE)
+        history = await get_net_worth_series(session, days=365) if ours else []
         account_rows, _count = await accounts_page(
             session,
             owner_user_id=None,
@@ -318,11 +330,15 @@ async def accounts(whose: str = "ours") -> Accounts:
             }
         out.append(entry)
     counted = [e["balance_cents"] for e in out if e["counts_in_net_worth"]]
+    by_month = {month_key(day.as_of_date): day.net_worth_amount for day in history}
+    if ours:
+        by_month[month_key(current_date())] = sum(counted)
     return {
         "accounts": out,
         "net_worth_cents": sum(counted),
         "assets_cents": sum(c for c in counted if c > 0),
         "liabilities_cents": sum(c for c in counted if c < 0),
+        "net_worth_by_month_cents": by_month,
     }
 
 

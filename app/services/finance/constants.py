@@ -6,7 +6,7 @@ DB enums) so adding a value is a normal migration on both SQLite and Postgres.
 """
 
 import calendar
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Literal
@@ -228,6 +228,7 @@ UNKNOWN_FREQUENCY = "unknown"
 # and only display code needs to know (see pause_label).
 PAUSE_INDEFINITE = date(9999, 12, 31)
 
+PRICE_HIKE_THRESHOLD = 1.10  # more than 10% over what a bill usually costs
 ONE_TIME_FREQUENCY = "once"
 ONE_TIME_LABEL = "One time"
 
@@ -388,6 +389,11 @@ def account_classification(account_type: str) -> str:
     return "liability" if account_type in LIABILITY_ACCOUNT_TYPES else "asset"
 
 
+# How each tag starts, for a query over all of them.
+ACCOUNT_TAG_PREFIX = "account:"
+TRANSACTION_TAG_PREFIX = "transaction:"
+
+
 def account_tag(account_id: int) -> str:
     """The one label that files a document against an account.
 
@@ -396,27 +402,27 @@ def account_tag(account_id: int) -> str:
     steward's meaning, written once: the change type that files a
     document and the page that lists them both read it from here.
     """
-    return f"account:{account_id}"
+    return f"{ACCOUNT_TAG_PREFIX}{account_id}"
 
 
 def tagged_account(tag: str) -> int | None:
     """The account an ``account_tag`` names, or None for any other tag.
     Beside it so the format is written in one place."""
-    return _tagged(tag, account_tag)
+    return _tagged(tag, ACCOUNT_TAG_PREFIX)
 
 
 def transaction_tag(transaction_id: int) -> str:
     """The one label that files a document on a transaction: its receipt
     (#331), the way ``account_tag`` files a statement on its account."""
-    return f"transaction:{transaction_id}"
+    return f"{TRANSACTION_TAG_PREFIX}{transaction_id}"
 
 
 def tagged_transaction(tag: str) -> int | None:
     """The transaction a ``transaction_tag`` names, or None."""
-    return _tagged(tag, transaction_tag)
+    return _tagged(tag, TRANSACTION_TAG_PREFIX)
 
 
-def _tagged(tag: str, label: Callable[[int], str]) -> int | None:
-    """The id ``tag`` carries when ``label`` made it, else None."""
-    prefix, _, rest = tag.partition(":")
-    return int(rest) if f"{prefix}:" == label(0)[:-1] and rest.isdigit() else None
+def _tagged(tag: str, prefix: str) -> int | None:
+    """The id ``tag`` carries after ``prefix``, else None."""
+    rest = tag.removeprefix(prefix)
+    return int(rest) if rest != tag and rest.isdigit() else None

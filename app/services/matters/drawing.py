@@ -66,6 +66,9 @@ async def drawn(
     }
 
 
+# A step's option speaks for it: answered first, still needed last.
+_TOLD = {"satisfied": 0, "needed": 2}
+
 _BULLET = re.compile(r"^(?:[-*\u2022]|\d{1,2}[.)])\s*")
 
 
@@ -111,6 +114,8 @@ def steps(
     for key in order:
         options = grouped[key]
         lead = options[0]
+        # What settled it: the paper that answers, before "not applicable".
+        told = min(options, key=lambda one: _TOLD.get(one["status"], 1))
         out.append(
             {
                 "id": key,
@@ -118,7 +123,8 @@ def steps(
                 "kind": lead["kind"],
                 "kind_label": lead["kind_label"],
                 "as_of": lead["as_of"],
-                "settled": any(option["settled"] for option in options),
+                "settled": told["settled"],
+                "told": told,
                 "options": options,
             }
         )

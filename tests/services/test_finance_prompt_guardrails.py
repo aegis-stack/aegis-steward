@@ -25,6 +25,14 @@ def test_she_can_still_explain_it_when_asked() -> None:
     assert "unless they ask" in ABOUT_YOURSELF
 
 
+def test_a_question_she_is_asked_files_nothing() -> None:
+    """Asked which payments she could not place, she filed the Venmo as
+    dinner: her map gave that as a thing they might say next, and she took
+    it as said (2026-12-23)."""
+    assert "never something they have told me" in FINANCE_CHAT_SYSTEM_PROMPT
+    assert "dinner" not in FINANCE_CHAT_SYSTEM_PROMPT
+
+
 def test_what_she_may_propose_is_read_from_code_each_turn() -> None:
     """Her row is seeded once and never re-read from code, so a change
     type registered after that reached nobody - three times. The

@@ -18,6 +18,8 @@ from tests._session import opens
 from tests.web.dom import none, one, select, text
 from tests.web.test_contacts import _contact
 
+pytestmark = pytest.mark.usefixtures("app_database")
+
 
 def _policy(client: TestClient, insurer: int, covered: list[int]) -> int:
     answer = client.post(

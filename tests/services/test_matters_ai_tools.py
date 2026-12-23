@@ -15,6 +15,7 @@ from app.services.finance.utils import current_date
 from app.services.matters.answers import answer_sheet
 from app.services.matters.facts import FactService
 from app.services.matters.matters import MatterService
+from app.services.matters.models import matter_tag
 from app.services.matters.requests import RequestService
 from app.services.matters.service import PartyService
 import app.services.matters.tools as ai_tools
@@ -179,7 +180,6 @@ async def test_one_case_comes_back_whole_by_its_name(
     One call by name now, and the asks counted as asks: the case row's
     'requests' counts LETTERS, read as "1 of 5 items open" with two open."""
     from app.services.documents.service import DocumentService
-    from app.services.matters.models import matter_tag
 
     db = async_db_session
     matter_id, request_id = await _renewal(db)
@@ -286,6 +286,7 @@ class TestWhoseMoneyThroughIlliana:
         return party.id, subject.id
 
     @pytest.mark.asyncio
+    @pytest.mark.queryspy(allow_n_plus_one=True)  # three askers, one read each
     async def test_the_default_answer_is_our_money(
         self, async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -526,7 +527,6 @@ async def test_a_matters_documents_are_listed_by_the_matter_not_by_their_names(
     kept titles from IMG_6612 to IMG_6618 - dropping IMG_6611, the
     Citizens 1099-INT. A matter's paper is found by the matter (#433)."""
     from app.services.documents.service import DocumentService
-    from app.services.matters.models import matter_tag
 
     db = async_db_session
     matter_id, _ = await _renewal(db)
@@ -592,6 +592,23 @@ async def test_the_shelf_counts_every_match_by_kind(
 
     assert shelf["by_kind"] == {"letter": SHELF_PAGE, "tax": 1}
     assert len(shelf["documents"]) == SHELF_PAGE
+
+
+async def test_a_cases_paper_is_listed_whole(async_db_session: AsyncSession) -> None:
+    """Past the page, a statement on the case read as one nobody has."""
+    from app.services.documents.domains.shelf import SHELF_PAGE
+    from app.services.documents.service import DocumentService
+
+    documents = DocumentService(async_db_session)
+    case = await MatterService(async_db_session).open(title="Renewal", kind="medicaid")
+    for n in range(SHELF_PAGE + 1):
+        paper = await documents.ingest(f"s{n}".encode(), title=f"Statement {n}")
+        await documents.tag(paper.id, matter_tag(case.id))
+    await async_db_session.commit()
+
+    shelf = await ai_tools.documents(matter_id=case.id)
+
+    assert len(shelf["documents"]) == SHELF_PAGE + 1
 
 
 async def test_a_documents_figures_come_back_with_it(

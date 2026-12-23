@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, Request
 from starlette.responses import Response
 
 from app.components.web_frontend.filters import parse_date
@@ -26,6 +26,7 @@ from app.components.web_frontend.rendering import (
 from app.components.web_frontend.routes.matter_faces import face
 from app.core.db import get_async_session
 from app.services.finance.deps import get_owner_user_id
+from app.services.matters.deps import get_matter_service
 from app.services.matters.matters import MatterService
 from app.services.matters.requests import RequestService
 from app.services.matters.service import (
@@ -80,23 +81,24 @@ def _row(matter: Any, names: dict[int, str], late: set[int]) -> dict[str, Any]:
 
 @router.get("", include_in_schema=False)
 async def page(
-    request: Request, owner_user_id: int | None = Depends(get_owner_user_id)
+    request: Request,
+    owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """Every case, open ones first."""
-    async with get_async_session() as db:
-        matters = await MatterService(db).find(owner_user_id=owner_user_id)
-        names = await PartyService(db).names()
-        late = {r.matter_id for r in await RequestService(db).overdue()}
-        return render(
-            request,
-            "pages/matters.html",
-            {
-                "section": SECTION,
-                "rows": [_row(m, names, late) for m in matters],
-                "columns": list(MATTER_COLUMNS),
-                "path": SECTION.path,
-            },
-        )
+    found = await matters.find(owner_user_id=owner_user_id)
+    names = await PartyService(matters.db).names()
+    late = {r.matter_id for r in await RequestService(matters.db).overdue()}
+    return render(
+        request,
+        "pages/matters.html",
+        {
+            "section": SECTION,
+            "rows": [_row(m, names, late) for m in found],
+            "columns": list(MATTER_COLUMNS),
+            "path": SECTION.path,
+        },
+    )
 
 
 @router.get("/attention", include_in_schema=False)
@@ -139,6 +141,7 @@ async def create_matter(
     new_counterpart: Annotated[str, Form()] = "",
     opened_on: Annotated[str, Form()] = "",
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """Open a case.
 
@@ -146,47 +149,45 @@ async def create_matter(
     the agency's own number is how two letters agree they are about the
     same thing, and a duplicate case is how the second letter gets lost.
     """
-    async with get_async_session() as db:
-        matters = MatterService(db)
-        existing = await matters.by_reference(reference)
-        if existing is not None:
-            return dialog_done(
-                f"{SECTION.path}/{existing.id}",
-                f"{existing.title} already has that reference",
-            )
-        try:
-            matter = await matters.open(
-                title=title,
-                kind=kind,
-                reference=reference,
-                subject_party_id=await party_or_new(
-                    db, subject_party_id, new_subject, owner_user_id=owner_user_id
-                ),
-                counterpart_party_id=await party_or_new(
-                    db,
-                    counterpart_party_id,
-                    new_counterpart,
-                    kind="organization",
-                    owner_user_id=owner_user_id,
-                ),
+    existing = await matters.by_reference(reference)
+    if existing is not None:
+        return dialog_done(
+            f"{SECTION.path}/{existing.id}",
+            f"{existing.title} already has that reference",
+        )
+    try:
+        matter = await matters.open(
+            title=title,
+            kind=kind,
+            reference=reference,
+            subject_party_id=await party_or_new(
+                matters.db, subject_party_id, new_subject, owner_user_id=owner_user_id
+            ),
+            counterpart_party_id=await party_or_new(
+                matters.db,
+                counterpart_party_id,
+                new_counterpart,
+                kind="organization",
                 owner_user_id=owner_user_id,
-                opened_on=parse_date(opened_on),
-            )
-        except ValueError as exc:
-            return dialog(
-                request,
-                "partials/matters/matter.html",
-                422,
-                matter=None,
-                parties=await PartyService(db).options(),
-                roles=PARTICIPANT_ROLES,
-                errors=[str(exc)],
-                title=title,
-                kind=kind,
-                reference=reference,
-            )
-        await db.commit()
-        opened = matter.id
+            ),
+            owner_user_id=owner_user_id,
+            opened_on=parse_date(opened_on),
+        )
+    except ValueError as exc:
+        return dialog(
+            request,
+            "partials/matters/matter.html",
+            422,
+            matter=None,
+            parties=await PartyService(matters.db).options(),
+            roles=PARTICIPANT_ROLES,
+            errors=[str(exc)],
+            title=title,
+            kind=kind,
+            reference=reference,
+        )
+    await matters.db.commit()
+    opened = matter.id
     return dialog_done(f"{SECTION.path}/{opened}", "Opened")
 
 
@@ -218,6 +219,7 @@ async def cadence_dialog(
     matter_id: int,
     cadence: str | None = None,
     next_expected_on: str = "",
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """When the next letter is due, where the matter is read (ST-11).
 
@@ -228,14 +230,13 @@ async def cadence_dialog(
     from app.services.matters.matters import suggested_next
     from app.services.matters.service import MATTER_CADENCES
 
-    async with get_async_session() as db:
-        found = or_404(await MatterService(db).get(matter_id))
-        if cadence is None:
-            chosen, when = found.cadence, found.next_expected_on
-        else:
-            chosen, when = cadence or None, parse_date(next_expected_on)
-        if chosen in MATTER_CADENCES and when is None:
-            when = await suggested_next(db, matter_id, chosen)
+    found = or_404(await matters.get(matter_id))
+    if cadence is None:
+        chosen, when = found.cadence, found.next_expected_on
+    else:
+        chosen, when = cadence or None, parse_date(next_expected_on)
+    if chosen in MATTER_CADENCES and when is None:
+        when = await suggested_next(matters.db, matter_id, chosen)
     return _cadence_dialog(request, matter_id, chosen, when)
 
 
@@ -245,30 +246,33 @@ async def save_cadence(
     matter_id: int,
     cadence: Annotated[str, Form()] = "",
     next_expected_on: Annotated[str, Form()] = "",
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
-    async with get_async_session() as db:
-        or_404(await MatterService(db).get(matter_id))
-        try:
-            await MatterService(db).set_cadence(
-                matter_id,
-                cadence=cadence or None,
-                next_expected_on=parse_date(next_expected_on),
-            )
-        except ValueError as exc:
-            return _cadence_dialog(
-                request, matter_id, cadence, next_expected_on, 422, [str(exc)]
-            )
-        await db.commit()
+    or_404(await matters.get(matter_id))
+    try:
+        await matters.set_cadence(
+            matter_id,
+            cadence=cadence or None,
+            next_expected_on=parse_date(next_expected_on),
+        )
+    except ValueError as exc:
+        return _cadence_dialog(
+            request, matter_id, cadence, next_expected_on, 422, [str(exc)]
+        )
+    await matters.db.commit()
     return dialog_done(where_from(request, f"{SECTION.path}/{matter_id}"), "Saved")
 
 
 @router.get("/{matter_id:int}/answers", include_in_schema=False)
-async def answers(request: Request, matter_id: int) -> Response:
+async def answers(
+    request: Request,
+    matter_id: int,
+    matters: MatterService = Depends(get_matter_service),
+) -> Response:
     """What to write on the county's form, and where each figure came
     from. Its own page because it is read beside a paper form with the
     app's chrome dropped out of print."""
-    async with get_async_session() as db:
-        context = await face(db, matter_id, "answers")
+    context = await face(matters, matter_id, "answers")
     sheet, drawn = context["sheet"], context["matter"]
     return render(
         request,
@@ -294,16 +298,19 @@ async def answers(request: Request, matter_id: int) -> Response:
 
 
 @router.get("/{matter_id:int}/participants/new", include_in_schema=False)
-async def new_participant(request: Request, matter_id: int) -> Response:
+async def new_participant(
+    request: Request,
+    matter_id: int,
+    matters: MatterService = Depends(get_matter_service),
+) -> Response:
     """Who else is in this case.
 
     The button for this shipped with ST-03 and the route did not: it
     404'd from the day the page existed, which is what a control nobody
     clicked in a test looks like.
     """
-    async with get_async_session() as db:
-        or_404(await MatterService(db).get(matter_id))
-        parties = await PartyService(db).options()
+    or_404(await matters.get(matter_id))
+    parties = await PartyService(matters.db).options()
     return dialog(
         request,
         "partials/matters/participant.html",
@@ -323,27 +330,23 @@ async def add_participant(
     role: Annotated[str, Form()] = "other",
     note: Annotated[str, Form()] = "",
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
-    async with get_async_session() as db:
-        matters = MatterService(db)
-        if await matters.get(matter_id) is None:
-            raise HTTPException(status_code=404)
-        # Named here rather than in Settings: an agency turns up in a
-        # letter, and sending somebody to another page mid-sentence
-        # loses the four fields they had already typed.
-        whom = await party_or_new(
-            db,
-            party_id,
-            new_name,
-            # An organization, because the ones a letter adds are: the
-            # county office, the facility, the firm copied on it. A
-            # person added this way is renamed in People, not misfiled.
-            kind="organization" if new_name.strip() else "person",
-            owner_user_id=owner_user_id,
-        )
-        if whom:
-            await matters.add_participant(
-                matter_id, whom, role, note=note.strip() or None
-            )
-            await db.commit()
+    or_404(await matters.get(matter_id))
+    # Named here rather than in Settings: an agency turns up in a
+    # letter, and sending somebody to another page mid-sentence
+    # loses the four fields they had already typed.
+    whom = await party_or_new(
+        matters.db,
+        party_id,
+        new_name,
+        # An organization, because the ones a letter adds are: the
+        # county office, the facility, the firm copied on it. A
+        # person added this way is renamed in People, not misfiled.
+        kind="organization" if new_name.strip() else "person",
+        owner_user_id=owner_user_id,
+    )
+    if whom:
+        await matters.add_participant(matter_id, whom, role, note=note.strip() or None)
+        await matters.db.commit()
     return dialog_done(where_from(request, f"{SECTION.path}/{matter_id}"), "Added")

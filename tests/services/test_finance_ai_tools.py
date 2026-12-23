@@ -16,6 +16,7 @@ from app.services.change_queue import tools as change_queue_tools
 from app.services.finance.domains.ledger.properties import set_property_metadata
 from app.services.finance.domains.planning.envelopes import create_envelope
 from app.services.finance.domains.planning.goals import set_goal_metadata
+from app.services.finance.models import FinanceNetWorthSnapshot
 from app.services.finance.models.accounts import FinanceLiabilityDetail
 from app.services.finance.models.investments import (
     FinanceHolding,
@@ -79,6 +80,7 @@ def _tools_use_test_session(
         ai_account_tools,
         ai_bill_tools,
         ai_budget_tools,
+        ai_ledger_tools,
         ai_write_tools,
     )
     from app.services.finance.domains.ledger import cleanup
@@ -88,6 +90,7 @@ def _tools_use_test_session(
         ai_account_tools,
         ai_bill_tools,
         ai_budget_tools,
+        ai_ledger_tools,
         retirement_tool,
         cleanup,
         queue_tools,
@@ -952,6 +955,42 @@ async def test_ledger_rows_say_uncategorized_outright(
 
 
 @pytest.mark.asyncio
+async def test_a_transfer_wants_no_category(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """Asked what was uncategorized, she counted money moved to savings,
+    which the Review page never lists (2026-12-23)."""
+    account = await seed_account(svc)
+    moved = await seed_txn(svc, account.id, -5_000, current_date(), name="To savings")
+    moved.is_transfer = True  # all a balance adjustment sets
+    session.add(moved)
+    await session.commit()
+
+    [row] = (await ai_tools.transactions())["transactions"]
+
+    assert (row["transfer"], row["uncategorized"]) == (True, False)
+    assert (await ai_tools.cleanup_candidates())["unplaced"] == []
+
+
+@pytest.mark.asyncio
+async def test_what_nobody_placed_is_found_however_short_the_window(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """Asked for "the past few days" she read a week and said everything was
+    filed, with a payment unplaced since the week before (2026-12-23)."""
+    account = await seed_account(svc)
+    row = await seed_txn(
+        svc, account.id, -6_000, current_date() - timedelta(days=19), name="VENMO *J"
+    )
+    await session.commit()
+
+    result = await ai_tools.cleanup_candidates(days=7)
+
+    assert [r["id"] for r in result["unplaced"]] == [row.id]
+    assert result["days"] == 30
+
+
+@pytest.mark.asyncio
 async def test_bills_lists_the_recurring_surface(
     svc: FinanceService, session: AsyncSession
 ) -> None:
@@ -984,6 +1023,99 @@ async def test_bills_lists_the_recurring_surface(
     assert maple["next_expected_date"] == "2026-07-31"
     assert isinstance(maple["id"], int)
     assert rows["Paycheck"]["direction"] == "inflow"
+
+
+@pytest.mark.asyncio
+async def test_a_guess_at_a_bill_does_not_place_a_payment(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """The detector claims a row for a bill nobody confirmed: still unknown."""
+    account = await seed_account(svc)
+    row = await seed_txn(
+        svc,
+        account.id,
+        -9_00,
+        current_date() - timedelta(days=5),
+        name="Mystery Box",
+        owner_user_id=None,
+    )
+    guess = await seed_stream(
+        svc, name="Odd Club", expected_amount=9_00, next_expected_date=current_date()
+    )
+    guess.is_user_confirmed = False
+    row.recurring_stream_id = guess.id
+    session.add_all([guess, row])
+    await session.commit()
+
+    assert [r["id"] for r in (await ai_tools.cleanup_candidates())["unplaced"]] == [
+        row.id
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_bill_says_what_it_costs_now(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """Netflix was said to be $15.49 three months after it went to $20.54:
+    the bill gave its usual figure and not its last (2026-12-23)."""
+    # Any cent above the usual is not a rise: a card's autopay was called one.
+    for name, usual, last in (
+        ("Netflix", 15_49, 20_54),
+        ("Autopay", 2_044_73, 2_050_00),
+        ("New", 10_00, None),
+    ):
+        stream = await seed_stream(
+            svc,
+            name=name,
+            expected_amount=usual,
+            next_expected_date=current_date(),
+        )
+        stream.last_amount = last
+        session.add(stream)
+    await session.commit()
+
+    rows = {b["name"]: b for b in (await ai_tools.bills())["bills"]}
+
+    assert {n: (b["last_amount_cents"], b["went_up"]) for n, b in rows.items()} == {
+        "Netflix": (20_54, True),
+        "Autopay": (2_050_00, False),
+        "New": (10_00, False),
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.queryspy(allow_n_plus_one=True)  # two askers, one read each
+async def test_accounts_say_how_net_worth_has_moved(
+    svc: FinanceService, session: AsyncSession
+) -> None:
+    """She said there was no history of it, with a year of it on record
+    (2026-12-23): each month's last figure, oldest first, and this month's
+    as it stands. Beside someone else's accounts, ours is not said."""
+    await seed_account(svc)
+    today = current_date()
+    before = today.replace(day=1) - timedelta(days=1)
+    for day, amount in (
+        (before - timedelta(days=3), 100_00),
+        (before, 200_00),
+        (today, 300_00),
+    ):
+        session.add(
+            FinanceNetWorthSnapshot(
+                as_of_date=day,
+                total_assets_amount=amount,
+                total_liabilities_amount=0,
+                net_worth_amount=amount,
+            )
+        )
+    await session.commit()
+
+    sheet = await ai_tools.accounts()
+
+    assert list(sheet["net_worth_by_month_cents"].items()) == [
+        (f"{before:%Y-%m}", 200_00),
+        (f"{today:%Y-%m}", sheet["net_worth_cents"]),
+    ]
+    assert (await ai_tools.accounts(whose="7"))["net_worth_by_month_cents"] == {}
 
 
 @pytest.mark.asyncio
@@ -1199,6 +1331,31 @@ async def test_cleanup_candidates_says_what_the_ledger_already_knows(
         name="Dental Village",
         owner_user_id=None,
     )
+    deposit = await seed_txn(  # money in nobody can say is as much a question
+        svc,
+        account.id,
+        30_000,
+        today - timedelta(days=6),
+        name="Mobile Deposit",
+        owner_user_id=None,
+    )
+    matched = await seed_txn(  # already on a bill, which has no category
+        svc,
+        account.id,
+        -6_150,
+        today - timedelta(days=5),
+        name="City Water",
+        owner_user_id=None,
+    )
+    water = await seed_stream(
+        svc,
+        name="City Water",
+        expected_amount=6_150,
+        next_expected_date=today + timedelta(days=25),
+        account_id=account.id,
+    )
+    matched.recurring_stream_id = water.id
+    session.add(matched)
     twin = await seed_txn(
         svc,
         account.id,
@@ -1234,7 +1391,14 @@ async def test_cleanup_candidates_says_what_the_ledger_already_knows(
     result = await ai_tools.cleanup_candidates(days=30)
 
     rows = {r["id"]: r for r in result["uncategorized"]}
-    assert set(rows) == {precedent.id, payment.id, nothing.id, stranger.id}
+    assert set(rows) == {
+        precedent.id,
+        payment.id,
+        nothing.id,
+        stranger.id,
+        matched.id,
+        deposit.id,
+    }
     assert filed.id not in rows and twin.id not in rows
     assert (
         rows[precedent.id]["evidence"],
@@ -1252,9 +1416,17 @@ async def test_cleanup_candidates_says_what_the_ledger_already_knows(
     # dentist to the car wash; a bill is evidence only for a row that
     # carries its name (2026-11-07).
     assert rows[stranger.id]["evidence"] is None
+    # Asked to clean up, she asked what the water bill was (2026-12-23).
+    assert rows[matched.id]["evidence"] == "matched"
     # "Clean up" twice filed every card twice (live, 2026-11-07).
     assert waiting.id not in rows
-    assert result["total"] == 4
+    assert result["total"] == 6
+    # Asked what she could not place, she counted the bills too (2026-12-23).
+    assert [r["id"] for r in result["unplaced"]] == [
+        nothing.id,
+        stranger.id,
+        deposit.id,
+    ]
 
 
 @pytest.mark.asyncio
@@ -1865,6 +2037,8 @@ async def test_the_figures_say_spending_by_month(
     await seed_txn(svc, account.id, -1_00, date(2026, 9, 2), name="World Anvil")
 
     summary = (await ai_tools.transactions(payee="World Anvil"))["summary"]
+    # A slice of the chart she draws: "(none)" said nothing (2026-12-23).
+    assert summary["by_category_cents"] == {"Unfiled": 16_14}
 
     assert summary["by_month_cents"] == {"2026-08": 7_57, "2026-09": 8_57}
 
@@ -2063,7 +2237,12 @@ async def test_ledger_says_what_it_counts_and_compares_like_for_like(
     assert "transfers" in summary["scope"]
     so_far = summary["month_to_date"]
     assert so_far["through_day"] == current_date().day
-    assert {"this_month", "last_month_same_days"} <= set(so_far)
+    # One name per figure, whole month or part: her script asked this month
+    # for the whole month's 'spend' and failed (2026-12-23).
+    named = set(summary["months"][-1]) - {"month"}
+    assert set(so_far["this_month"]) == named
+    assert set(so_far["last_month_same_days"]) == named
+    assert all(name.endswith("_cents") for name in named)
 
 
 @pytest.mark.asyncio

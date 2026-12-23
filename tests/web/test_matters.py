@@ -8,6 +8,8 @@ import pytest
 
 from tests.web.dom import location, none, one, select, text, triggers
 
+pytestmark = pytest.mark.usefixtures("app_database")
+
 
 def _party(client: TestClient, name: str, kind: str) -> None:
     client.post(

@@ -44,15 +44,17 @@ CASE_ACCOUNT = "James Doe Checking"
 REFERENCE = "MA-DEMO-0001"
 SOCIAL_SECURITY = 148_300
 _OPENING = 212_000
-# (day of the month, payee, cents): the bills a month brings.
+# (day of the month, payee, cents, category): the bills a month brings.
 _BILLS = (
-    (8, "Lakeside Electric", -7_840),
-    (12, "County Water", -4_215),
-    (15, "Maple Street Pharmacy", -2_340),
-    (20, "Prairie Phone", -3_500),
+    (8, "Lakeside Electric", -7_840, "RENT_AND_UTILITIES"),
+    (12, "County Water", -4_215, "RENT_AND_UTILITIES"),
+    (15, "Maple Street Pharmacy", -2_340, "MEDICAL"),
+    (20, "Prairie Phone", -3_500, "RENT_AND_UTILITIES"),
 )
+_DEPOSIT = (3, "SSA TREAS 310 SOC SEC", SOCIAL_SECURITY, "INCOME")
+_FILED = {name: category for _, name, _, category in (_DEPOSIT, *_BILLS)}
 # Confirmed with the household's, as the family who pays them would.
-CASE_BILLS = tuple(name for _, name, _ in _BILLS)
+CASE_BILLS = tuple(name for _, name, _, _ in _BILLS)
 # The letter's asks, as the county wrote them: (asked, ask, settled as).
 _ASKS = (
     ("Signed renewal form", None, "satisfied"),
@@ -69,7 +71,7 @@ def _ledger(anchor: date) -> list[tuple[date, str, int]]:
     rows = [
         (month.replace(day=day), name, cents)
         for month in _month_starts(anchor, 4)
-        for day, name, cents in ((3, "SSA TREAS 310 SOC SEC", SOCIAL_SECURITY), *_BILLS)
+        for day, name, cents, _ in (_DEPOSIT, *_BILLS)
     ]
     return sorted(r for r in rows if start <= r[0] < anchor)
 
@@ -177,6 +179,7 @@ async def seed_case(
     # seed's own recompute at the end.
     account.subject_id = subject.id
     for when, name, cents in rows:
+        category = await service.get_or_create_pfc_category(_FILED[name])
         await service.create_transaction(
             owner_user_id=owner_user_id,
             account_id=account_id,
@@ -184,6 +187,8 @@ async def seed_case(
             txn_date=when,
             name=name,
             original_description=name,
+            category_id=category.id,
+            category_source="rule",
             flush=False,
         )
 

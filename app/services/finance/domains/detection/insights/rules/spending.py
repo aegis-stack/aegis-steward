@@ -30,7 +30,6 @@ from app.services.finance.domains.detection.insights.rules.shared import (
     OVERSPEND_MIN_ELAPSED,
     OVERSPEND_MIN_HISTORY,
     OVERSPEND_MULTIPLE,
-    PRICE_HIKE_THRESHOLD,
     SUBSCRIPTION_CREEP_MULTIPLE,
     create_insight_if_new,
     live_account_ids,
@@ -47,7 +46,7 @@ from app.services.shared.queries import owner_clause
 
 
 async def _price_hikes(db: AsyncSession, store_owner: int, today: date) -> int:
-    """A fixed-amount recurring stream now costs more than its average."""
+    """A fixed-amount recurring stream that ``went_up``."""
     streams = await queries.stream_rows_where(
         db,
         [
@@ -62,10 +61,9 @@ async def _price_hikes(db: AsyncSession, store_owner: int, today: date) -> int:
     )
     created = 0
     for stream in streams:
-        avg = stream.average_amount or 0
-        last = stream.last_amount or 0
-        if avg <= 0 or last <= avg * PRICE_HIKE_THRESHOLD:
+        if not stream.went_up:
             continue
+        last = stream.last_amount
         # Re-alert only on a NEW price (last_amount in the key).
         if await create_insight_if_new(
             db,
@@ -75,7 +73,7 @@ async def _price_hikes(db: AsyncSession, store_owner: int, today: date) -> int:
             severity="warning",
             title=f"{stream.name} went up to {format_usd(last)}",
             body=(
-                f"{stream.name} usually costs about {format_usd(avg)} but the latest "
+                f"{stream.name} usually costs about {format_usd(stream.amount)} but the latest "
                 f"charge was {format_usd(last)}."
             ),
             detected_amount=last,

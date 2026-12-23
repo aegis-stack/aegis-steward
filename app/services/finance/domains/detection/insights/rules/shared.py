@@ -39,7 +39,6 @@ from app.services.finance.models import (
 from app.services.finance.utils import month_start_before
 from app.services.shared.queries import owner_clause
 
-PRICE_HIKE_THRESHOLD = 1.10  # >10% over the stream's average
 OVERSPEND_MULTIPLE = 1.5  # > 1.5x the 3-month median
 OVERSPEND_MIN_HISTORY = 3  # need >= 3 prior full months
 # Comparing on pace shrinks the baseline, which is the point (the rule can

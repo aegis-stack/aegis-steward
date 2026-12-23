@@ -8,7 +8,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services.change_queue import PendingChange
 from app.services.mail.models import MailMessage
-from app.services.matters.models import Matter, Request
+from app.services.matters.models import Matter, Request, RequestItem
 from app.services.matters.models.core import Party
 
 
@@ -51,6 +51,25 @@ async def contact_cards(db: AsyncSession) -> list[PendingChange]:
         .order_by(col(PendingChange.id))
     )
     return list(rows.all())
+
+
+async def asks_beside(
+    db: AsyncSession, request_item_id: int
+) -> tuple[int | None, dict[int, str]]:
+    """The case an ask is of, and every ask of it as written, by id."""
+    its_case = (
+        select(Request.matter_id)
+        .join(RequestItem, col(RequestItem.request_id) == Request.id)
+        .where(RequestItem.id == request_item_id)
+        .scalar_subquery()
+    )
+    query = (
+        select(Request.matter_id, RequestItem.id, RequestItem.asked)
+        .join(RequestItem, col(RequestItem.request_id) == Request.id)
+        .where(Request.matter_id == its_case)
+    )
+    rows = (await db.exec(query)).all()
+    return rows[0][0] if rows else None, {id_: asked for _, id_, asked in rows}
 
 
 async def letters_on_open_cases(db: AsyncSession) -> list[Request]:

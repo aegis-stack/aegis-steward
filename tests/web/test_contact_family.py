@@ -16,6 +16,8 @@ from app.services.matters.models import Party, PartyRelation
 from app.services.matters.service import PartyService
 from tests.web.dom import one, select, text
 
+pytestmark = pytest.mark.usefixtures("app_database")
+
 
 @pytest.fixture
 async def family() -> AsyncIterator[tuple[int, int]]:

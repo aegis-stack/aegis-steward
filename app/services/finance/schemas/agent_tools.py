@@ -12,7 +12,7 @@ display text, never computed on.
 
 from __future__ import annotations
 
-from typing import Any, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 
 class TransactionRow(TypedDict):
@@ -79,8 +79,11 @@ class Bill(TypedDict):
     name: str | None
     direction: str
     frequency: str
-    amount_cents: int | None
+    amount_cents: int
     amount_usd: NotRequired[str]
+    last_amount_cents: int  # its latest payment; the usual one before any
+    last_amount_usd: NotRequired[str]
+    went_up: bool
     amount_is_declared: bool
     account: str | None
     account_id: int | None
@@ -106,9 +109,10 @@ class BillCandidates(TypedDict):
 
 class CleanupRow(TransactionRow):
     """An uncategorized row with the best evidence the ledger holds for
-    it: the payee's precedent, or the overdue bill it could be paying."""
+    it: the payee's precedent, the overdue bill it could be paying, or the
+    bill it already pays."""
 
-    evidence: str | None  # precedent | bill | None
+    evidence: Literal["precedent", "bill", "matched"] | None
     suggested_category: str | None
     suggested_category_id: int | None  # a transaction.categorize's category_id
     candidate_bill_id: int | None  # the stream a recurring.match takes
@@ -119,6 +123,7 @@ class Cleanup(TypedDict):
     days: int
     total: int
     uncategorized: list[CleanupRow]  # newest first
+    unplaced: list[CleanupRow]  # those with no evidence
 
 
 class _WalkedBill(TypedDict):
@@ -201,20 +206,6 @@ class RetirementPlan(TypedDict):
 
 
 class CashFlowFigures(TypedDict):
-    income: int  # cents, as every figure here
-    spending: int
-    unfiled: int
-    saved: int
-
-
-class MonthToDate(TypedDict):
-    through_day: int
-    this_month: CashFlowFigures
-    last_month_same_days: CashFlowFigures  # compare a part month with this
-
-
-class LedgerMonth(TypedDict):
-    month: str
     income_cents: int
     income_usd: NotRequired[str]
     spend_cents: int
@@ -223,6 +214,16 @@ class LedgerMonth(TypedDict):
     net_usd: NotRequired[str]
     unfiled_cents: int  # credits filed as nothing: in neither figure
     unfiled_usd: NotRequired[str]
+
+
+class MonthToDate(TypedDict):
+    through_day: int
+    this_month: CashFlowFigures
+    last_month_same_days: CashFlowFigures  # compare a part month with this
+
+
+class LedgerMonth(CashFlowFigures):
+    month: str
 
 
 class LedgerMonths(TypedDict):
@@ -405,6 +406,8 @@ class Accounts(TypedDict):
     assets_usd: NotRequired[str]
     liabilities_cents: int
     liabilities_usd: NotRequired[str]
+    net_worth_by_month_cents: dict[str, int]  # each month's last day on record
+    net_worth_by_month_usd: NotRequired[dict[str, str]]
 
 
 class Charge(TypedDict):

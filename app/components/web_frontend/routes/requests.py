@@ -25,6 +25,7 @@ from app.components.web_frontend.rendering import (
 )
 from app.core.db import get_async_session
 from app.services.finance.deps import get_owner_user_id
+from app.services.matters.deps import get_matter_service
 from app.services.matters.drawing import asked_lines
 from app.services.matters.drawing import drawn as drawn_request
 from app.services.matters.matters import MatterService
@@ -92,11 +93,13 @@ async def _card(request: Request, db: AsyncSession, request_id: int) -> Response
 
 
 @router.get("/{matter_id:int}/requests/new", include_in_schema=False)
-async def new_request(request: Request, matter_id: int) -> Response:
-    async with get_async_session() as db:
-        if await MatterService(db).get(matter_id) is None:
-            raise HTTPException(status_code=404)
-        parties = await _parties(db)
+async def new_request(
+    request: Request,
+    matter_id: int,
+    matters: MatterService = Depends(get_matter_service),
+) -> Response:
+    or_404(await matters.get(matter_id))
+    parties = await _parties(matters.db)
     return dialog(
         request,
         "partials/matters/request_new.html",
@@ -120,45 +123,44 @@ async def record_request(
     requester_party_id: Annotated[str, Form()] = "",
     new_requester: Annotated[str, Form()] = "",
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """A letter's demands, in the order the letter made them."""
-    async with get_async_session() as db:
-        if await MatterService(db).get(matter_id) is None:
-            raise HTTPException(status_code=404)
-        items = asked_lines(asked)
-        errors = [] if items else ["Write at least one thing they asked for."]
-        if not errors:
-            try:
-                await RequestService(db).record(
-                    matter_id=matter_id,
-                    items=items,
-                    requester_party_id=await party_or_new(
-                        db,
-                        requester_party_id,
-                        new_requester,
-                        kind="organization",
-                        owner_user_id=owner_user_id,
-                    ),
-                    received_on=(parse_date(received_on)),
-                    due_on=parse_date(due_on),
-                    owner_user_id=owner_user_id,
-                )
-            except ValueError as exc:
-                errors = [str(exc)]
-        if errors:
-            return dialog(
-                request,
-                "partials/matters/request_new.html",
-                422,
+    or_404(await matters.get(matter_id))
+    items = asked_lines(asked)
+    errors = [] if items else ["Write at least one thing they asked for."]
+    if not errors:
+        try:
+            await RequestService(matters.db).record(
                 matter_id=matter_id,
-                path=SECTION.path,
-                parties=await _parties(db),
-                errors=errors,
-                asked=asked,
-                due_on=due_on,
-                received_on=received_on,
+                items=items,
+                requester_party_id=await party_or_new(
+                    matters.db,
+                    requester_party_id,
+                    new_requester,
+                    kind="organization",
+                    owner_user_id=owner_user_id,
+                ),
+                received_on=(parse_date(received_on)),
+                due_on=parse_date(due_on),
+                owner_user_id=owner_user_id,
             )
-        await db.commit()
+        except ValueError as exc:
+            errors = [str(exc)]
+    if errors:
+        return dialog(
+            request,
+            "partials/matters/request_new.html",
+            422,
+            matter_id=matter_id,
+            path=SECTION.path,
+            parties=await _parties(matters.db),
+            errors=errors,
+            asked=asked,
+            due_on=due_on,
+            received_on=received_on,
+        )
+    await matters.db.commit()
     return dialog_done(f"{SECTION.path}/{matter_id}/asked", "Recorded")
 
 

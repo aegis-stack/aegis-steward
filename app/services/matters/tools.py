@@ -25,12 +25,13 @@ from app.services.documents.domains.extraction.dispatch import (
     start_extraction,
     wait_for_extraction,
 )
-from app.services.documents.domains.shelf.finding import SHELF_PAGE
+from app.services.documents.domains.shelf.finding import SHELF_PAGE, WHOLE_CASE
 from app.services.documents.models import DOCUMENT_KINDS
 from app.services.documents.queries import tagged_with
 from app.services.documents.service import DocumentService
 from app.services.finance.service import links
 from app.services.finance.utils import current_date
+from app.services.matters import ledger_figures
 from app.services.matters import schemas as shapes
 from app.services.matters.drawing import titles as paper_titles
 from app.services.matters.facts import FactService, monthly_cents
@@ -166,15 +167,25 @@ async def matters(status: str = "open") -> shapes.Matters:
 
 
 async def matter(case: int | str) -> shapes.WholeMatter | shapes.NotFound:
-    """One case, whole, in one call: "tell me about the Medicaid renewal".
+    """One case, whole, in one call, and its card drawn for them: what is
+    left on it, whether the paper is there, whose it is, what comes in for
+    them. It is ONE line, printed whole, never picked apart field by field:
+
+        print(await matter(case="medicaid"))
 
     Args:
         case: Its id, or words from its title, kind or reference
             ("medicaid", "root canal").
 
     Returns 'matter' (its `matters` row), 'asks' ({'open', 'total'}: the
-    ITEMS asked for - the row's 'requests' counts letters), 'requests'
-    (every letter on it with its items, as `requests` gives them),
+    ITEMS asked for - the row's 'requests' counts letters), 'accounts'
+    (the accounts of whoever the case is ABOUT, each with its 'statements'
+    on the case: what a demand for "every account" means, never ours),
+    'requests' (every letter on it, its items as `requests` gives them; an open
+    item with 'found' has its papers here already, as 'on_file' says; an
+    income one's 'known' says if what we know of it is what they want),
+    'attach' (what attaches them: propose_many("document.evidence_link",
+    attach), as it is, once they say to),
     'documents' (its paper, as `documents` lists it) and 'facts' (as
     `facts` gives them). Words that match no case, or more than one,
     return an 'error' naming the cases there are.
@@ -192,16 +203,25 @@ async def matter(case: int | str) -> shapes.WholeMatter | shapes.NotFound:
         named = ", ".join(f"{row['title']} ({row['id']})" for row in found or rows)
         return {"error": f"{len(found)} cases match {case!r}: {named}"}
     row = found[0]
+    filed = (await documents(matter_id=row["id"]))["documents"]
     asked = (await requests(matter_id=row["id"], outstanding=False))["requests"]
+    known = (await facts(matter_id=row["id"]))["facts"]
+    async with get_async_session() as db:
+        theirs = await ledger_figures.their_accounts(db, row["id"], filed)
+        ledger_figures.mark_found(asked, filed, theirs)
+        ledger_figures.mark_known(asked, known)
+        attach = await ledger_figures.attachments(db, row["id"], asked)
     return {
         "matter": row,
+        "accounts": theirs,
         "asks": {
             "open": sum(r["needed"] for r in asked if r["status"] == "open"),
             "total": sum(r["total"] for r in asked),
         },
         "requests": asked,
-        "documents": (await documents(matter_id=row["id"]))["documents"],
-        "facts": (await facts(matter_id=row["id"]))["facts"],
+        "documents": filed,
+        "facts": known,
+        "attach": attach,
     }
 
 
@@ -225,7 +245,8 @@ async def requests(
     wording you are held to), 'option_group' (items sharing one are
     alternatives: any ONE of them settles it), 'ask' (our normalisation),
     'as_of', 'status' and 'document_id' - the paper that answers it, or null
-    where nothing does yet.
+    where nothing does yet. Whether its paper is here all the same, only to
+    attach, is ``matter``'s to say.
     """
     today = current_date()
     async with get_async_session() as db:
@@ -404,11 +425,14 @@ async def documents(
 ) -> shapes.Shelf:
     """What is on the shelf, by NAME rather than id: {'documents', 'total',
     'by_kind'} - the newest {page} of the 'total' that matched, and every
-    match by kind ("what paperwork do I have?" is that one call). Each has
+    match by kind ("what paperwork do I have?" is that one call). Whether a
+    CASE has its paper ("do we have the statements?" of a renewal) is
+    `matter`, not this. Each has
     'id', 'title', 'kind', 'form_type', 'tax_year', 'document_date',
-    'pages', 'from' (a LIST of {'party_id','name'}; empty: untagged). 'q' matches the title - "county letter", "delta invoice" -
+    'pages', 'accounts' (what a statement is OF: each {'account_id',
+    'account', 'whose'}, whose null for ours), 'from' (a LIST of {'party_id','name'}; empty: untagged). 'q' matches the title - "county letter", "delta invoice" -
     which is what a person has to go on; 'kind' is one of {kinds};
-    'matter_id' is a case's paper (never match titles); 'party_id' is what
+    'matter_id' is a case's paper, all of it (never match titles); 'party_id' is what
     is filed under that contact, mail included - "what has the school
     sent?" (find the contact with `parties` first); 'unattributed=True' is
     the working queue, documents NOBODY is tagged on. Then `paper` reads
@@ -420,7 +444,12 @@ async def documents(
     tag = matter_tag(matter_id) if matter_id is not None else tag
     async with get_async_session() as db:
         found, total, by_kind = await shelf(
-            db, q=q, kind=kind, tag=tag, unattributed=unattributed
+            db,
+            q=q,
+            kind=kind,
+            tag=tag,
+            unattributed=unattributed,
+            page_size=SHELF_PAGE if matter_id is None else WHOLE_CASE,
         )
     return {"documents": found, "total": total, "by_kind": by_kind}
 
@@ -465,6 +494,7 @@ for name, func, description in (
 ):
     register_tool(name, func, description=description, effect="read", replace=True)
 
-# How to reach a contact lives in its own module; importing it here keeps
-# "import tools" the one line that registers the whole case surface.
-from app.services.matters import contact_tools  # noqa: E402,F401
+# How to reach a contact and the card a case draws live in their own
+# modules; importing them here keeps "import tools" the one line that
+# registers the whole case surface.
+from app.services.matters import case_card, contact_tools  # noqa: E402,F401

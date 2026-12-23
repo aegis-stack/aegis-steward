@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from app.services.ai.domains.chat.path_card import PathCard
     from app.services.ai.domains.chat.prompts import (
         DEFAULT_SYSTEM_PROMPT,
+        Ask,
         build_system_prompt,
         persona,
         voice_of,

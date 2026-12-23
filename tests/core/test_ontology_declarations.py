@@ -124,7 +124,6 @@ UNREAD: dict[str, str] = {
     "secret:OPEN_ROUTER_API_KEY": PROVIDERS,
     "secret:POLLINATIONS_API_KEY": PROVIDERS,
     "tool:facts": LOOPED,
-    "tool:ledger": LOOPED,
     "tool:matter": LOOPED,
     "tool:matters": LOOPED,
     "tool:paper": LOOPED,

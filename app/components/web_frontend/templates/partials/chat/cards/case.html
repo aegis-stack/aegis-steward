@@ -1,0 +1,81 @@
+{# A case (``case_card``), as it stands while it is up: how far along, each
+   thing asked with what it still needs, the paper on file by whose account
+   it is, and what is known about their money. The step's mark is the case
+   page's own; what is still needed is the one thing in amber. #}
+{% from "partials/chat/cards/_frame.html" import card_frame %}
+{% from "components/macros/layout.html" import badge, dot, progress %}
+{% from "components/macros/matters.html" import due_line, step_node %}
+{% set about = [card["subject"], card["counterpart"], card["reference"]]|select|join(" · ") %}
+{% call card_frame("case", card["title"], about, card_url, large, again=True) %}
+{#- As it was a moment ago, for one drawn again while it is up. -#}
+{% set was = was|default(none) %}
+{% set unsettled = was["steps"]|rejectattr("settled")|map(attribute="key")|list if was else [] %}
+<div class="px-4 py-3 space-y-4">
+  <div>
+    <p class="mb-2 flex items-baseline justify-between gap-3 text-sm">
+      <span data-standing class="text-aegis-text">{{ card["settled"] }} of {{ card["total"] }} done</span>
+      <span data-due class="text-xs text-aegis-muted">
+        {{- due_line(card) -}}
+      </span>
+    </p>
+    {{ progress(card["settled"] / card["total"] if card["total"] else 1, label="How much is done", size="h-1.5",
+                was=was["settled"] / was["total"] if was and was["total"] else none) }}
+  </div>
+
+  <ol class="space-y-2.5">
+    {% for step in card["steps"] %}
+    <li data-step="{{ step["item_id"] }}" class="flex items-start gap-3 text-sm">
+      {{ step_node(step["status"], loop.index, fresh=step["settled"] and step["key"] in unsettled) }}
+      <span class="min-w-0 flex-1 pt-0.5">
+        <span class="block {{ "text-aegis-muted" if step["settled"] else "text-aegis-text" }}">{{ step["asked"] }}</span>
+        {% if step["paper"] %}<span data-answer class="block text-xs text-aegis-muted">{{ step["paper"] }}</span>{% endif %}
+      </span>
+      <span class="shrink-0 pt-0.5 text-xs">
+        {%- if step["on_file"] %}{{ badge(word("found"), "ok") }}{% else %}{{ badge(step["status"]|item_status, "muted" if step["settled"] else "warn") }}{% endif -%}
+      </span>
+    </li>
+    {% endfor %}
+  </ol>
+
+  {% if card["papers"] %}
+  <div data-papers>
+    <p class="micro-label text-aegis-muted mb-1">{{ word("paper") }}</p>
+    <ul>
+      {% for paper in card["papers"] %}
+      <li data-paper="{{ paper["document_id"] }}" class="flex items-baseline justify-between gap-3 py-1 text-sm">
+        <span class="min-w-0 text-aegis-text">{{ paper["title"] }}</span>
+        <span class="shrink-0 text-xs text-aegis-muted">{{ paper["kind"] }}{% if paper["whose"] %} · {{ paper["whose"] }}{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if card["accounts"] %}
+  <div data-accounts>
+    <p class="micro-label text-aegis-muted mb-1">{{ card["subject"] }}'s accounts</p>
+    {% for account in card["accounts"] %}
+    <p class="flex items-baseline justify-between gap-3 py-1 text-sm">
+      <span class="min-w-0 text-aegis-text">{{ account["account"] }}</span>
+      <span class="shrink-0 text-xs text-aegis-muted">
+        {%- if account["statements"] %}{{ account["statements"]|length|counted("statement") }}{% else %}{{ badge("No statement", "warn") }}{% endif -%}
+      </span>
+    </p>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if card["figures"] %}
+  <div data-figures>
+    <p class="micro-label text-aegis-muted mb-1">{{ word("can_say") }}</p>
+    {% for figure in card["figures"] %}
+    <p class="flex items-baseline justify-between gap-3 py-1 text-sm">
+      <span class="min-w-0 text-aegis-text">{{ figure["label"] }}{% if figure["checked"] %} {{ dot("ok", "Checked against the source") }}{% endif %}
+        <span class="block text-xs text-aegis-muted">{{ figure["source"] }}</span></span>
+      <span class="shrink-0 tabular-nums text-aegis-text">{{ figure["said"] }}</span>
+    </p>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endcall %}

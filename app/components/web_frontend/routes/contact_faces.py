@@ -23,11 +23,11 @@ from app.components.web_frontend.documents import PAPER_COLUMNS, papers_on
 from app.components.web_frontend.nav import contact_tabs, section
 from app.components.web_frontend.rendering import or_404, render
 from app.components.web_frontend.routes.filed import filed
-from app.core.db import get_async_session
 from app.services.finance.deps import get_owner_user_id
+from app.services.matters.deps import get_matter_service
 from app.services.matters.reach import CONTACT_FIELDS, reach_lines
 from app.services.matters.relations import relations_for
-from app.services.matters.service import PartyService, party_tag
+from app.services.matters.service import MatterService, PartyService, party_tag
 
 SECTION = section("contacts")
 router = APIRouter(prefix=SECTION.path)
@@ -70,26 +70,25 @@ async def _held(
 
 
 async def face(
-    db: AsyncSession, party_id: int, current: str, owner_user_id: int | None
+    matters: MatterService, party_id: int, current: str, owner_user_id: int | None
 ) -> dict[str, Any]:
     """What every face of a contact draws: its header, and its tabs with
     what each holds. What the counts read is handed on, so a tab draws
     from it rather than asking again."""
     from app.services.matters.facts import FactService, drawn, place_book
-    from app.services.matters.matters import MatterService
 
-    party = or_404(await PartyService(db).get(party_id))
-    places = await place_book(db)
-    facts = FactService(db)
+    party = or_404(await PartyService(matters.db).get(party_id))
+    places = await place_book(matters.db)
+    facts = FactService(matters.db)
     says = [drawn(f, places) for f in await facts.find(source_party_id=party_id)]
     about = [drawn(f, places) for f in await facts.find(subject_party_id=party_id)]
     cases = [
         {"id": m.id, "title": m.title, "status": m.status, "role": role}
-        for m, role in await MatterService(db).for_party(party_id)
+        for m, role in await matters.for_party(party_id)
     ]
-    held = await _held(db, party_id, owner_user_id)
+    held = await _held(matters.db, party_id, owner_user_id)
     papers = await papers_on(
-        db, party_tag(party_id), f"{SECTION.path}/{party_id}/documents"
+        matters.db, party_tag(party_id), f"{SECTION.path}/{party_id}/documents"
     )
     counts = {
         "accounts": len(held),
@@ -122,12 +121,12 @@ async def overview(
     request: Request,
     party_id: int,
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """How to reach them, their note, and (a person) their family."""
-    async with get_async_session() as db:
-        context = await face(db, party_id, "overview", owner_user_id)
-        contact = context["party"].contact or {}
-        related = (await relations_for(db, [party_id]))[party_id]
+    context = await face(matters, party_id, "overview", owner_user_id)
+    contact = context["party"].contact or {}
+    related = (await relations_for(matters.db, [party_id]))[party_id]
     return _page(
         request,
         {
@@ -150,9 +149,9 @@ def _tab(key: str, describe: str) -> None:
         request: Request,
         party_id: int,
         owner_user_id: int | None = Depends(get_owner_user_id),
+        matters: MatterService = Depends(get_matter_service),
     ) -> Response:
-        async with get_async_session() as db:
-            context = await face(db, party_id, key, owner_user_id)
+        context = await face(matters, party_id, key, owner_user_id)
         return _page(request, {**context, "paper_columns": list(PAPER_COLUMNS)})
 
     page.__doc__ = describe
@@ -173,13 +172,13 @@ async def matters(
     request: Request,
     party_id: int,
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """The cases they are in, and the letters they wrote."""
     from app.services.matters.requests import RequestService
 
-    async with get_async_session() as db:
-        context = await face(db, party_id, "matters", owner_user_id)
-        letters = await RequestService(db).from_party(party_id)
+    context = await face(matters, party_id, "matters", owner_user_id)
+    letters = await RequestService(matters.db).from_party(party_id)
     return _page(request, {**context, "letters": letters})
 
 
@@ -188,9 +187,9 @@ async def paid(
     request: Request,
     party_id: int,
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """What was paid them: the charges filed with the contact."""
-    async with get_async_session() as db:
-        context = await face(db, party_id, "paid", owner_user_id)
-        spent = await filed(db, party_tag(party_id))
+    context = await face(matters, party_id, "paid", owner_user_id)
+    spent = await filed(matters.db, party_tag(party_id))
     return _page(request, {**context, "paid": spent})

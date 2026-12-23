@@ -24,6 +24,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 # Enough to choose from, short enough that a listing is still readable
 # in a turn. A search that needs more than this wants a better query.
 SHELF_PAGE = 40
+# A case's paper is listed whole: a statement past the page reads as one
+# nobody has. ponytail: a ceiling no case comes near; page it if one does.
+WHOLE_CASE = 1000
 
 
 async def shelf(
@@ -34,8 +37,9 @@ async def shelf(
     tag: str | None = None,
     unattributed: bool = False,
     owner_user_id: int | None = None,
+    page_size: int = SHELF_PAGE,
 ) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
-    """What is on the shelf, newest first (SHELF_PAGE of them), how many
+    """What is on the shelf, newest first (``page_size`` of them), how many
     matched, and how many of each kind: more than are listed means narrow
     the search, and "what paperwork is there?" is the kinds.
 
@@ -47,8 +51,9 @@ async def shelf(
     has already been placed, and one without is where the next
     ``document.metadata`` should go.
 
-    Each row carries who it is FROM, resolved to names here rather than
-    left as ids for the caller to join by hand.
+    Each row carries who it is FROM and the ``accounts`` it is a statement
+    of, resolved to names here rather than left as ids for the caller to
+    join by hand.
     """
     from sqlmodel import col, select
 
@@ -69,7 +74,7 @@ async def shelf(
         tag=tag,
         title=title,
         untagged=untagged,
-        page_size=SHELF_PAGE,
+        page_size=page_size,
     )
     if not rows:
         return [], total, {}
@@ -82,6 +87,7 @@ async def shelf(
         untagged=untagged,
     )
 
+    held = await queries.filed_accounts(db, tag=tag)
     senders: dict[int, list[int]] = {}
     names: dict[int, str] = {}
     if not unattributed:  # an unplaced document has no party to name
@@ -119,6 +125,7 @@ async def shelf(
                 "pages": row.page_count,
                 # What it says, kept on it (#442).
                 "figures": (row.meta_data or {}).get("figures") or {},
+                "accounts": held.get(row.id, []),
                 "from": [
                     {"party_id": pid, "name": names.get(pid, "")} for pid in found
                 ],

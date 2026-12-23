@@ -18,6 +18,8 @@ import pytest
 from tests.web.dom import none, one, select, text
 from tests.web.matters import forget_matter, matter_referenced
 
+pytestmark = pytest.mark.usefixtures("app_database")
+
 
 @pytest.fixture
 def case(client: Any) -> Any:

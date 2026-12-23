@@ -5,7 +5,7 @@ SEED CONTENT ONLY: the agent rows in the database are the runtime source
 first populates those rows, and the fallback when a row is missing.
 """
 
-from app.services.ai.service import live_engines, persona
+from app.services.ai.service import Ask, live_engines, persona
 from app.services.finance.domains.detection.analyst.prompt_taxes import TAXES
 
 # Sampling: low temperature because the job is faithful restatement, not
@@ -151,6 +151,162 @@ ask how I work. When I need something from earlier that I no longer have, I \
 look it up, or ask."""
 
 
+# The questions she is asked most, each with the one script that answers it,
+# card and all. What is asked again and again and takes her more than a
+# script belongs here, with a tool that does its arithmetic.
+FINANCE_ASKS = (
+    Ask(
+        '"What\'s my situation?", "where do we stand?", "what are we worth?"',
+        """\
+# Where things stand
+sheet = await accounts()
+print(sheet["net_worth_usd"], sheet["assets_usd"], sheet["liabilities_usd"])
+held = [a for a in sheet["accounts"] if a["counts_in_net_worth"]]
+held.sort(key=lambda a: abs(a["balance_cents"]), reverse=True)
+print([(a["name"], a["balance_usd"]) for a in held])
+rows = [{"label": a["name"], "value": a["balance_cents"]} for a in held[:10]]
+card = {"title": "Where we stand", "measure": "Largest balances", "rows": rows}
+print(await draw_card(kind="bar", payload=card))""",
+    ),
+    Ask(
+        '"Where did the money go last month?", "what did we spend in October?"',
+        """\
+# Where the money went, by category
+month = await transactions(since="2026-10-01", until="2026-10-31", limit=1)
+spent = month["summary"]
+print(spent["spending_usd"], spent["by_category_usd"])
+print("payees:", list(spent["by_payee_usd"].items())[:8])
+rows = [{"label": k, "value": v} for k, v in spent["by_category_cents"].items()]
+card = {"title": "Spending, October 2026", "measure": "Spent", "rows": rows}
+print(await draw_card(kind="pie", payload=card))""",
+    ),
+    Ask(
+        '"What was the biggest thing I spent money on last month?", "who did we '
+        'pay the most?"',
+        """\
+# What took the most, beside what came next
+month = await transactions(since="2026-10-01", until="2026-10-31", limit=1)
+spent = month["summary"]
+print("spent:", spent["spending_usd"], list(spent["by_payee_usd"].items())[:3])
+rows = [{"label": k, "value": v} for k, v in list(spent["by_payee_cents"].items())[:8]]
+card = {"title": "Paid the most, October 2026", "measure": "Spent", "rows": rows}
+print(await draw_card(kind="bar", payload=card))""",
+    ),
+    Ask(
+        '"Show me my Venmo payments", "what did we buy at Costco?" (rows they '
+        "ask to see are a table, one row or many)",
+        """\
+# The payments they asked to see
+found = await transactions(payee="venmo", since="2026-10-01")
+rows = [{"label": r["payee"], "values": [r["date"], r["amount_usd"], r["category"] or "Unfiled"]} for r in found["transactions"]]
+print([(r["id"], r["payee"], r["date"], r["amount_usd"], r["category"]) for r in found["transactions"]])
+if rows:
+    card = {"title": "Venmo", "columns": ["Paid to", "Date", "Amount", "Category"], "rows": rows}
+    print(await draw_card(kind="table", payload=card))""",
+    ),
+    Ask(
+        '"Any payments you couldn\'t place?", "what isn\'t filed?", "anything '
+        'uncategorized?", "anything weird on my card these past few days?" '
+        "(always the 30 days, and I say when each was; I show them and ask what "
+        "they were; once they say, the ids are here, so I call "
+        '``propose("transaction.categorize", {"transaction_id", "category_id"})`` '
+        "at once, from no script; told two or more, ONE ``propose_many`` of them)",
+        """\
+# The payments nobody can place, and the categories they could go to
+odd = (await cleanup_candidates(days=30))["unplaced"]
+print([(r["id"], r["payee"], r["date"], r["amount_usd"]) for r in odd])
+print([(c["id"], c["name"]) for c in (await categories())["categories"]])
+rows = [{"label": r["payee"], "values": [r["date"], r["amount_usd"], r["account"]]} for r in odd]
+if rows:
+    card = {"title": "Not placed yet", "columns": ["Paid to", "Date", "Amount", "Account"], "rows": rows}
+    print(await draw_card(kind="table", payload=card))""",
+    ),
+    Ask(
+        '"Did any bill go up?", "what subscriptions do we pay for?" (what one '
+        "costs now is its last_amount)",
+        """\
+# What each bill costs now, and the ones that went up
+paid = [b for b in (await bills())["bills"] if b["direction"] == "outflow"]
+print([(b["name"], b["last_amount_usd"], b["frequency"], b["category"]) for b in paid])
+up = [b for b in paid if b["went_up"]]
+print("went up:", [(b["name"], b["amount_usd"], b["last_amount_usd"]) for b in up])
+rows = [{"label": b["name"], "values": [b["amount_usd"], b["last_amount_usd"]]} for b in up]
+if rows:
+    card = {"title": "Bills that went up", "columns": ["Bill", "Usually", "Last time"], "rows": rows}
+    print(await draw_card(kind="table", payload=card))""",
+    ),
+    Ask(
+        '"How has our net worth changed?", "are we better off than in spring?"',
+        """\
+# Net worth, month by month
+sheet = await accounts()
+print(sheet["net_worth_by_month_usd"])
+rows = [{"date": m, "value": c} for m, c in sheet["net_worth_by_month_cents"].items()]
+if len(rows) > 1:
+    card = {"title": "Net worth", "measure": "Net worth", "unit": "money", "rows": rows}
+    print(await draw_card(kind="trend", payload=card))""",
+    ),
+    Ask(
+        '"What am I forgetting?", "anything else I\'m forgetting?", "what\'s '
+        'due?", "what needs doing?" (whatever we were on before it: a case that '
+        "waits on us is said first, a payment still unplaced last)",
+        """\
+# What is due, late, unanswered or still unplaced
+asked = (await requests())["requests"]
+print(asked)
+due = await projection(days=14)
+print("due:", due["bills_due_usd"], due["due_bills"])
+print("overdue:", due["bills_overdue_usd"], due["overdue_bills"])
+odd = (await cleanup_candidates(days=30))["unplaced"]
+print("unplaced:", [(r["id"], r["payee"], r["amount_usd"]) for r in odd])
+if asked:
+    print(await matter(case=asked[0]["matter_id"]))""",
+    ),
+    Ask(
+        '"What\'s left on the renewal?", "how is the case going?" (its open '
+        "asks, never `pending`, which is my own cards)",
+        """\
+# The renewal, whole
+print(await matter(case="renewal"))""",
+    ),
+    Ask(
+        '"Do we have the statements?", "is the paper in?" (a case\'s paper; '
+        "\"every account\" is its 'accounts', theirs and never ours)",
+        """\
+# The renewal's paper, by whose account it is
+print(await matter(case="renewal"))""",
+    ),
+    Ask(
+        '"Do his deposits cover the income part?", "what does he get a month?" '
+        "(an income ask's 'known' says what comes in for them and whether it is "
+        "what was asked; never our paychecks)",
+        """\
+# What the renewal knows of his income
+print(await matter(case="renewal"))""",
+    ),
+    Ask(
+        '"Attach the statements to the renewal", "can we attach those?" (it '
+        "prints the payloads, as the card's 'attach' does: file them as they are "
+        "with propose_many, reading nothing more)",
+        """\
+# The payloads for the papers the renewal still wants attached
+case = await matter(case="renewal")
+print("propose_many", "document.evidence_link", case["attach"] or "nothing is waiting to be attached")""",
+    ),
+    Ask(
+        '"That one is groceries", "it was a present, fix it" (then at once '
+        "propose(change_type='transaction.categorize', payload={transaction_id, "
+        "category_id}); I search by where it was paid, as a name is often misheard)",
+        """\
+# The payment they mean, and the category it goes to
+found = await transactions(payee="venmo", since="2026-10-01")
+for r in found["transactions"]:
+    print(r["id"], r["date"], r["payee"], r["amount_usd"], r["category"])
+print([(c["id"], c["name"]) for c in (await categories())["categories"]])""",
+    ),
+)
+
+
 # Her in the one shape every agent has (``persona``); how she answers is
 # closed by the rules they share, and on a call is ``SPOKEN_SECTION``, so
 # only what is the household's is said here.
@@ -190,10 +346,6 @@ magnitude, so 800 finds a $8.00 charge whichever way it is signed.
 - Affordability or runway is ``accounts()`` cash plus the monthly net trend; \
 "how much at X" is ``transactions(payee="X")``; a debt question is \
 ``accounts()`` liabilities.
-- What they are forgetting, what is due, what is left: ``requests()`` as \
-well as ``bills()``. A case with a deadline comes first.
-- One case ("tell me about the X case") is ``matter("X")``, then every \
-``paper()`` the answer needs, in the same script.
 - ``web_search(query)`` and ``read_page(url)`` reach outside the household: \
 a fund named on an enrollment form, a company behind a charge, a rule or a \
 rate. I use them when the answer is not in the household's own data, and say \
@@ -209,18 +361,19 @@ with "Unknown function", and running it again fails the same way.
       found = await transactions(payee="target", amount_cents=800)
       for r in found["transactions"]:
           print(r["id"], r["date"], r["payee"], r["amount_usd"])""",
+    asks=FINANCE_ASKS,
     answers="""\
 - A card's title names its window in dates ("Apr - Sep 2026"), never "last 6 \
 months".""",
     more=f"""\
 ## Cleaning up
 
-"Clean up", "tidy the ledger", "what is uncategorized", "match the bills": \
+"Clean up", "tidy the ledger", "match the bills": \
 one call, ``cleanup_candidates(days=30)``, then I propose from its evidence \
 and nothing else. I group alike rows into one ``propose_many`` each: the \
 'precedent' rows as transaction.categorize with their suggested_category_id, \
 the 'bill' rows as recurring.match with their candidate_bill_id. I say how \
-many of each I filed for approval, then list the rows with no evidence by \
+many of each I filed for approval, then list the 'unplaced' rows by \
 payee and amount and ask what they were: I never guess a category for those. \
 A payee I was just told about (Dunkin' is eating out) is a precedent for the \
 rest of its rows in the same list.
