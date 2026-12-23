@@ -10,11 +10,14 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
+from mcp.shared.auth import OAuthClientInformationFull
 import pytest
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.components.mcp import http, tokens
+from app.components.mcp import http, oauth, tokens
+from app.components.mcp.models.tokens import McpToken
 from app.components.web_frontend.routes.mcp_connect import APPS
+from app.core.config import settings
 from app.models.user import User
 from app.services.shared.deps import get_owner_user_id
 from tests._session import opens
@@ -42,7 +45,8 @@ def client(
     """The app, its MCP sign-in reading the test's session, never following
     a redirect: where each step sends the browser is the assertion."""
 
-    monkeypatch.setattr(http, "get_async_session", opens(async_db_session))
+    for module in (http, oauth):
+        monkeypatch.setattr(module, "get_async_session", opens(async_db_session))
     async_client_with_db.follow_redirects = False
     return async_client_with_db
 
@@ -80,7 +84,7 @@ def _ask(client: TestClient, client_id: str, scope: str = "read propose") -> str
     )
     assert response.status_code == 302, response.text
     location = response.headers["location"]
-    assert location.startswith(f"{http.CONNECT}/"), location
+    assert location.startswith(f"{oauth.CONNECT}/"), location
     return location
 
 
@@ -183,7 +187,7 @@ async def test_allowed_the_client_gets_a_token_of_the_persons(
     row = await tokens.resolve(async_db_session, value)
     assert row is not None
     assert (row.user_id, row.scope, row.name) == (auth_user.id, "read", "Claude Code")
-    access = await http.McpAuth().verify_token(value)
+    access = await oauth.McpAuth().verify_token(value)
     assert access is not None
     assert access.claims and access.claims["user_id"] == auth_user.id
     # Its calls act for whom a signed-in person's requests do.
@@ -236,6 +240,48 @@ def test_the_allow_page_may_send_the_browser_back_to_the_client(
     assert form_action.split()[1:] == ["'self'", f"{back.scheme}://{back.netloc}"]
     # The rest is the policy every page gets: its nonce, its script rule.
     assert "script-src 'self' 'nonce-" in policy
+
+
+def test_signed_out_nobody_answers_the_allow_page(client: TestClient) -> None:
+    page = _ask(client, _register(client))
+
+    assert client.post(page, data={"scope": "read"}).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [("PUBLIC_BASE_URL", "http://192.168.1.5:8000"), ("AUTH_ENABLED", False)],
+)
+def test_where_nobody_can_sign_in_a_token_still_does(
+    setting: str, value: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The standard refuses plain http off this computer, and with sign-in
+    off there is no person: the app still starts, taking tokens alone."""
+    monkeypatch.setattr(settings, setting, value)
+
+    assert isinstance(http.auth(), http.McpTokens)
+    assert http.discovery_routes() == []
+
+
+def test_a_deployed_app_never_told_its_address_takes_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Left at localhost it would send every client to sign in on the
+    client's own computer."""
+    assert http.sign_in() is not None
+
+    monkeypatch.setattr(settings, "BUILD_ID", "abc123")
+
+    assert http.sign_in() is None
+
+
+def test_a_long_client_name_is_kept_to_what_a_token_holds() -> None:
+    """The name is the client's own say, and Postgres refuses a longer one."""
+    info = OAuthClientInformationFull(
+        client_id="a1", client_name="x" * 500, redirect_uris=None
+    )
+
+    assert len(oauth.name_of(info)) == McpToken.__table__.c.name.type.length  # type: ignore[attr-defined]
 
 
 def test_a_code_is_good_once(client: TestClient, auth_headers: dict[str, str]) -> None:

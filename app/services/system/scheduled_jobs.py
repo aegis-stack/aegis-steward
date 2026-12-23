@@ -6,6 +6,8 @@ from app.components.backend.security.network_owner import refresh_job
 from app.core.schedule import LONG_RUNNING, ServiceJob
 from app.services.system.backup import backup_database_job
 from app.services.system.offsite import offsite_backup_job
+from app.services.system.supabase_twin import JOB as SUPABASE_TWIN
+from app.services.system.supabase_twin import supabase_twin_job
 
 JOBS: tuple[ServiceJob, ...] = (
     # Who owns a client's network: MaxMind updates the file twice a week.
@@ -31,5 +33,12 @@ JOBS: tuple[ServiceJob, ...] = (
         {"trigger": "cron", "hour": 2, "minute": 30},
         timeout=LONG_RUNNING,
         server_only=True,
+    ),
+    # An outside Supabase project read into the twin; nothing until it is set.
+    ServiceJob(
+        supabase_twin_job,
+        SUPABASE_TWIN,
+        "Supabase Twin",
+        {"trigger": "cron", "hour": 4, "minute": 0},
     ),
 )

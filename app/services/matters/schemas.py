@@ -79,6 +79,7 @@ class AskedItem(TypedDict):
     id: int
     ordinal: int
     asked: str  # as written: the wording we are held to
+    option_group: str | None  # shared by alternatives: any one settles them
     ask: str | None
     as_of: str | None
     status: str
@@ -97,6 +98,7 @@ class RequestRow(TypedDict):
     status: str
     overdue: bool
     settled: int
+    needed: int
     total: int
     note: str | None
     items: list[AskedItem]

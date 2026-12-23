@@ -7,6 +7,7 @@ do the persisted tasks say". The backend's own check is big enough to
 live next door, in ``health_backend``.
 """
 
+from functools import cache
 from pathlib import Path
 
 from app.core.constants import ComponentName
@@ -81,6 +82,15 @@ async def frontend_component_health() -> ComponentStatus:
         )
 
 
+@cache
+def _web_route_count() -> int:
+    """How many routes the pages serve, counted once: it builds them all."""
+    from app.components.web_frontend.main import create_web_frontend_app
+    from app.core.app_routes import api_routes
+
+    return len(api_routes(create_web_frontend_app().routes))
+
+
 async def web_frontend_component_health() -> ComponentStatus:
     """
     htmx web frontend health check.
@@ -93,7 +103,6 @@ async def web_frontend_component_health() -> ComponentStatus:
     rather than treated as a failure.
     """
     try:
-        from app.components.web_frontend.main import create_web_frontend_app
         from app.core.config import settings
 
         project_root = Path(__file__).resolve().parents[4]
@@ -108,7 +117,7 @@ async def web_frontend_component_health() -> ComponentStatus:
             metadata={
                 "type": "component_check",
                 "framework": "Jinja2 + htmx",
-                "routes": len(create_web_frontend_app().routes),
+                "routes": _web_route_count(),
                 "templates_dir_present": templates_dir.is_dir(),
                 "assets_built": manifest.is_file(),
                 "note": "Server-rendered pages mounted at /",

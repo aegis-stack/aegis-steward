@@ -41,8 +41,9 @@ from app.services.matters.models import (
     matter_tag,
     party_tag,
 )
+from app.services.matters.queries import letters_on_open_cases
 from app.services.matters.relations import relations_for
-from app.services.matters.requests import RequestService, overdue, standing
+from app.services.matters.requests import RequestService, needed, overdue, standing
 from app.services.matters.service import PartyService
 
 ATTRIBUTE_LABELS = dict(FACT_ATTRIBUTES)
@@ -195,9 +196,7 @@ async def matter(case: int | str) -> shapes.WholeMatter | shapes.NotFound:
     return {
         "matter": row,
         "asks": {
-            "open": sum(
-                r["total"] - r["settled"] for r in asked if r["status"] == "open"
-            ),
+            "open": sum(r["needed"] for r in asked if r["status"] == "open"),
             "total": sum(r["total"] for r in asked),
         },
         "requests": asked,
@@ -213,62 +212,72 @@ async def requests(
 
     Args:
         matter_id: Limit to one case; omit for every case.
-        outstanding: True reports only requests still open.
+        outstanding: True reports only what is still needed: open requests,
+            each with the items nothing settles yet - the ones already
+            answered are left out of 'items' and counted in 'settled'. False
+            reports every request with every item.
 
     Returns a dict with key 'requests': a list of entries carrying 'id',
     'matter_id', 'matter', 'received_on', 'due_on', 'status', 'overdue'
-    (read off the due date and today, never stored), 'settled', 'total'
-    and 'items'. Each item carries 'id', 'ordinal', 'asked' (the
-    sentence AS WRITTEN, which is the wording you are held to), 'ask'
-    (our normalisation), 'as_of', 'status' and 'document_id' - the paper
-    that answers it, or null where nothing does yet.
+    (read off the due date and today, never stored), 'settled', 'needed'
+    (how many still are), 'total' (ever asked for) and 'items'. Each item
+    carries 'id', 'ordinal', 'asked' (the sentence AS WRITTEN, which is the
+    wording you are held to), 'option_group' (items sharing one are
+    alternatives: any ONE of them settles it), 'ask' (our normalisation),
+    'as_of', 'status' and 'document_id' - the paper that answers it, or null
+    where nothing does yet.
     """
     today = current_date()
     async with get_async_session() as db:
         service = RequestService(db)
         cases = await MatterService(db).find(status=None if matter_id else "open")
         titles = {case.id: case.title for case in cases}
-        wanted = [matter_id] if matter_id else list(titles)
+        letters = (
+            await service.for_matter(matter_id)
+            if matter_id
+            else await letters_on_open_cases(db)
+        )
+        if outstanding:
+            letters = [one for one in letters if one.status == "open"]
+        items_of = await service.items_of([one.id for one in letters])
+        papers = await paper_titles(db, [one.document_id for one in letters])
         rows = []
-        for case_id in wanted:
-            for one in await service.for_matter(case_id):
-                if outstanding and one.status != "open":
-                    continue
-                items = await service.items(one.id)
-                settled, total = standing(items)
-                letter = (await paper_titles(db, [one.document_id])).get(
-                    one.document_id or 0
-                )
-                rows.append(
-                    {
-                        "id": one.id,
-                        "matter_id": one.matter_id,
-                        "matter": titles.get(one.matter_id),
-                        # The letter the asks came from: read it with `paper`.
-                        "letter_document_id": one.document_id,
-                        "letter": letter["title"] if letter else None,
-                        "received_on": iso_date(one.received_on),
-                        "due_on": iso_date(one.due_on),
-                        "status": one.status,
-                        "overdue": overdue(one, today),
-                        "settled": settled,
-                        "total": total,
-                        "note": one.note,
-                        "items": [
-                            {
-                                "id": item.id,
-                                "ordinal": item.ordinal,
-                                "asked": item.asked,
-                                "ask": item.ask,
-                                "as_of": iso_date(item.as_of),
-                                "status": item.status,
-                                "resolution": item.resolution,
-                                "document_id": item.document_id,
-                            }
-                            for item in items
-                        ],
-                    }
-                )
+        for one in letters:
+            items = items_of[one.id]
+            settled, total = standing(items)
+            letter = papers.get(one.document_id or 0)
+            rows.append(
+                {
+                    "id": one.id,
+                    "matter_id": one.matter_id,
+                    "matter": titles.get(one.matter_id),
+                    # The letter the asks came from: read it with `paper`.
+                    "letter_document_id": one.document_id,
+                    "letter": letter["title"] if letter else None,
+                    "received_on": iso_date(one.received_on),
+                    "due_on": iso_date(one.due_on),
+                    "status": one.status,
+                    "overdue": overdue(one, today),
+                    "settled": settled,
+                    "needed": total - settled,
+                    "total": total,
+                    "note": one.note,
+                    "items": [
+                        {
+                            "id": item.id,
+                            "ordinal": item.ordinal,
+                            "asked": item.asked,
+                            "option_group": item.option_group,
+                            "ask": item.ask,
+                            "as_of": iso_date(item.as_of),
+                            "status": item.status,
+                            "resolution": item.resolution,
+                            "document_id": item.document_id,
+                        }
+                        for item in (needed(items) if outstanding else items)
+                    ],
+                }
+            )
     return {"requests": rows}
 
 

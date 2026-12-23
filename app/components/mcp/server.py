@@ -64,7 +64,7 @@ class McpCall(BaseModel):
     # The reads a run_code script made inside the sandbox, in order.
     steps: tuple[McpStep, ...] = ()
     # For debugging a client: how it reached the server ("stdio", "http"),
-    # the version and session it gave, who the call acted for and with
+    # the version and session it gave, who called (whom it acted for, over stdio) and with
     # which token (HTTP), what it sent and got back (``TEXT_CAP``) and the
     # error.
     transport: str | None = None

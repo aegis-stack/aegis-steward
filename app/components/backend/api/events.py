@@ -8,7 +8,11 @@ from fastapi import APIRouter, Request
 import redis.asyncio as aioredis
 from starlette.responses import StreamingResponse
 
-from app.components.worker.events import WORKER_EVENT_STREAM, read_queue_totals
+from app.components.worker.events import (
+    WORKER_EVENT_STREAM,
+    read_queue_totals_and_cursor,
+)
+from app.core import redis_streams
 from app.core.concurrency import until_closing
 from app.core.config import settings
 from app.core.log import logger
@@ -39,39 +43,35 @@ async def worker_event_stream(request: Request) -> StreamingResponse:
             redis_url, decode_responses=True
         )
         try:
-            # Send initial baseline totals (read from Redis ONCE)
-            totals = await read_queue_totals(redis_client)
+            totals, last_id = await read_queue_totals_and_cursor(redis_client)
             yield f"data: {json.dumps({'type': 'totals', 'queues': totals})}\n\n"
-            logger.debug(f"SSE: sent initial totals baseline: {totals}")
-
-            # Start from latest entries only (no replay of old events)
-            last_id = "$"
+            logger.debug(
+                f"SSE: sent initial totals baseline: {totals} (cursor={last_id})"
+            )
 
             while True:
                 # Check if client disconnected
                 if await request.is_disconnected():
                     break
 
-                results = await redis_client.xread(
-                    {WORKER_EVENT_STREAM: last_id},
+                last_id, messages = await redis_streams.after(
+                    redis_client.xread,
+                    WORKER_EVENT_STREAM,
+                    last_id,
                     block=_XREAD_BLOCK_MS,
                     count=_XREAD_COUNT,
                 )
 
-                if not results:
+                if not messages:
                     # No events within the block timeout — send keepalive
                     yield ": heartbeat\n\n"
                     continue
 
                 # Forward every stream event as-is
-                msg_count = 0
-                for _stream_name, messages in results:
-                    last_id = messages[-1][0]
-                    msg_count += len(messages)
-                    for _msg_id, data in messages:
-                        yield f"data: {json.dumps(data)}\n\n"
+                for _msg_id, data in messages:
+                    yield f"data: {json.dumps(data)}\n\n"
 
-                logger.debug(f"SSE: forwarded {msg_count} events")
+                logger.debug(f"SSE: forwarded {len(messages)} events")
 
                 # No sleep needed — XREAD(block=5s) naturally waits
                 # when the stream is empty. Events are forwarded instantly.

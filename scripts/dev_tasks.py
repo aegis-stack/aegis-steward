@@ -9,6 +9,7 @@ env-file ternary, ``migrate-reset``'s confirmation prompt).
 from __future__ import annotations
 
 import argparse
+import asyncio
 from collections.abc import Callable
 import os
 from pathlib import Path
@@ -80,12 +81,23 @@ def _speech_checkout() -> bool:
 
 
 def _splash_engine() -> bool:
-    """Splash is the engine (INFERENCE_ENGINE, or its default) and is
-    installed."""
+    """Splash is the engine (INFERENCE_ENGINE, or its default), is
+    installed, and can serve the model selected for it or SPLASH_MODEL:
+    started aside, a refusal would reach only its log, so it is said here
+    (``restart.servable``, the check its host side starts with)."""
+    from app.components.inference import restart
+    from app.components.inference.splash import SplashEngine
     from app.core.speech_settings import InferenceEngineSettings
 
     engine = _setting(InferenceEngineSettings, "INFERENCE_ENGINE")
-    return engine == "splash" and shutil.which("splash") is not None
+    if engine != SplashEngine.NAME or shutil.which(SplashEngine.NAME) is None:
+        return False
+    try:
+        asyncio.run(restart.servable(SplashEngine, restart.selection(SplashEngine)))
+    except restart.CannotServeError as refused:
+        print(f"Splash not started: {refused}")
+        return False
+    return True
 
 
 class _HostServer(NamedTuple):
@@ -129,7 +141,7 @@ def _start_host_server(server: _HostServer) -> None:
     serve reaches compose, and serve stops it after. One already up is
     kept: a second could not bind its port, and its pid would hide the
     first from stop."""
-    if not server.wanted() or _host_server_running(server):
+    if _host_server_running(server) or not server.wanted():
         return
     with server.log.open("ab") as log:
         started = subprocess.Popen(

@@ -116,8 +116,18 @@ def test_one_already_up_is_kept(
     assert host["killed"] == [_Started.pid]
 
 
-def _splash_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+def _splash_installed(
+    monkeypatch: pytest.MonkeyPatch, selected: str = "owner/repo"
+) -> None:
+    """Splash on the PATH, the model selected for it ``selected`` (never
+    the database's: ``restart.selection``)."""
+    from app.components.inference import restart
+
+    async def said() -> str:
+        return selected
+
     monkeypatch.setattr(dev_tasks.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(restart, "selection", lambda engine: said)
 
 
 def test_serve_starts_splash_where_it_is_the_engine_and_stops_it(
@@ -149,6 +159,29 @@ def test_splash_in_the_background_is_left_to_stop(
     dev_tasks.stop()
 
     assert host["killed"] == [_Started.pid, _Started.pid]
+
+
+def test_serve_says_why_it_cannot_start_splash_and_starts_none(
+    host: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Started aside, a Splash too old for its model said so only in its
+    log while serve said it had started: serve asks first, of the model
+    selected for it (and SPLASH_MODEL), and says why."""
+    from app.components.inference.splash import SplashEngine
+
+    async def refused(cls: type[SplashEngine], model: str) -> str:
+        return f"{model} needs a newer Splash"
+
+    monkeypatch.setattr(SplashEngine, "cannot_serve", classmethod(refused))
+    _splash_installed(monkeypatch, selected="owner/new")
+    Path(".env").write_text("INFERENCE_ENGINE=splash\n")
+
+    dev_tasks.serve()
+
+    assert SPLASH not in host["started"]
+    assert "owner/new needs a newer Splash" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("engine", "installed"), [("ollama", True), ("splash", False)])

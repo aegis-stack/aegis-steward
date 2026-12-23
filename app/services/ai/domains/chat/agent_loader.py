@@ -31,10 +31,13 @@ from app.core.tools import RUN_CODE
 from app.services.ai.domains.chat import queries
 from app.services.ai.domains.chat.builtin_fetchers import APP_MAP
 from app.services.ai.domains.chat.chat_kit import ContextProvider, ToolChatAgent
-from app.services.ai.domains.chat.chat_kit.run_code_guard import run_code_guard
+from app.services.ai.domains.chat.chat_kit import run_code_guard as guards
+from app.services.ai.domains.chat.chat_kit.agent import turn_limits
 from app.services.ai.domains.chat.code_mode import with_sandbox_rules
 from app.services.ai.domains.chat.module_context import ContextModuleProvider
 from app.services.ai.domains.chat.prompts import (
+    SPOKEN_SECTION,
+    extended,
     get_default_system_prompt,
     length_section,
 )
@@ -49,6 +52,8 @@ from app.services.ai.models.answer_length import (
 from app.services.ai.models.providers import AIProvider
 
 DEFAULT_AGENT_SLUG = "assistant"
+# Her on a call: the default agent, extended (``prompts.SPOKEN_SECTION``).
+VOICE_AGENT_SLUG = "assistant-voice"
 
 
 # The code mode every turn in this context runs in, whatever its agent is
@@ -82,6 +87,7 @@ class AgentConfig:
     # How long it answers (``prompts.length_section``), typed and on a call.
     answer_section: str = ""
     call_section: str = ""
+    call_length: str = DEFAULT_CALL_LENGTH
     manners: str | None = None
     # The agent this one extends (``_to_config``), None for most.
     extends: str | None = None
@@ -96,6 +102,13 @@ class AgentConfig:
     def heard(self) -> AgentConfig:
         """This agent answering at its call length: what it says is heard."""
         return replace(self, answer_section=self.call_section)
+
+    def on_a_call(self) -> AgentConfig:
+        """This agent on a live call: ``heard``, and answering as every
+        voice does; one that extends another says how itself (``voice_of``)."""
+        typed, prompt = not self.extends, self.system_prompt
+        said = extended(prompt, SPOKEN_SECTION) if typed else prompt
+        return replace(self.heard(), system_prompt=said)
 
 
 def default_agent_config(lengths: dict[str, str] | None = None) -> AgentConfig:
@@ -129,6 +142,8 @@ def default_agent_config(lengths: dict[str, str] | None = None) -> AgentConfig:
             "ontology",
             "aggregate",
             "stack_menu",
+            "stack_part",
+            "stack_check",
             "catalog",
             "draw_card",
             # What a picture shared earlier showed (``pastes``).
@@ -188,8 +203,9 @@ def _to_config(
     row: Agent, parent: Agent | None, lengths: dict[str, str]
 ) -> AgentConfig:
     """A row as a config; with ``parent`` (the row it ``extends``), the
-    row's section goes FIRST - an instruction at the end of a long prompt
-    is the one that gets ignored - and the grants the row leaves empty
+    row's prompt is laid on the parent's (``prompts.extended``: a section
+    they share is the row's, the rest of the row's goes first) and the
+    grants the row leaves empty
     (tools, context modules, knowledge bases) come from the parent. Model,
     sampling and code mode are always the row's own. Only the parent's own
     row is read, so inheritance is one level deep."""
@@ -199,7 +215,7 @@ def _to_config(
         slug=row.slug,
         name=row.name,
         system_prompt=(
-            f"{row.system_prompt}\n\n{parent.system_prompt}"
+            extended(parent.system_prompt, row.system_prompt)
             if parent
             else row.system_prompt
         ),
@@ -213,6 +229,7 @@ def _to_config(
         code_mode=row.code_mode,
         answer_section=length_section(lengths, row.answer_length),
         call_section=length_section(lengths, row.call_length),
+        call_length=row.call_length,
         extends=row.extends,
     )
 
@@ -260,13 +277,6 @@ async def resolve_agent(
     return config
 
 
-# Per-turn tool-call budgets. Chat stays briefing-first and snappy; code
-# mode's loop is script -> observe -> script, so its budget must cover a
-# real investigation without letting a runaway loop stack latency forever.
-DEFAULT_TOOL_CALLS_LIMIT = 4
-CODE_MODE_TOOL_CALLS_LIMIT = 16
-
-
 # A tool return (or a sandbox print) larger than this is clamped before it
 # reaches the model, with an elision marker telling it to slice instead.
 # ~4k tokens: a dumped payload once flooded a 32k local model past its HTTP
@@ -300,9 +310,6 @@ def agent_capabilities(config: AgentConfig) -> list[Any]:
     if config.code_mode:
         from pydantic_ai_harness import CodeMode
 
-        from app.core.tools import native_write_tool_names
-
-        native = native_write_tool_names()
         sandboxed = sandboxed_tools(config)
         capabilities.append(
             CodeMode(
@@ -310,14 +317,13 @@ def agent_capabilities(config: AgentConfig) -> list[Any]:
                 # Explicit, not Monty's 30 s / 256 MiB: the sandbox shares
                 # the webserver process with every other request.
                 resource_limits={
-                    "max_duration_secs": settings.AI_CODE_MODE_MAX_SECONDS,
+                    "max_duration_seconds": settings.AI_CODE_MODE_MAX_SECONDS,
                     "max_memory": settings.AI_CODE_MODE_MAX_MEMORY_BYTES,
                 },
             )
         )
-        # Hint only at writes this agent holds: pointing a read-only agent
-        # at save_memory would send it after a tool it cannot call.
-        capabilities.append(run_code_guard(native & frozenset(config.tool_names)))
+        capabilities.append(guards.run_code_guard(frozenset(config.tool_names)))
+        capabilities.append(guards.one_answer(sandboxed))
     if config.code_mode or config.tool_names:
         capabilities.append(_tool_output_limits(code_mode=config.code_mode))
     return capabilities
@@ -375,7 +381,7 @@ def _tool_output_limits(*, code_mode: bool = False) -> Any:
                 action=Truncate(max_chars=TOOL_OUTPUT_CHAR_LIMIT),
             )
         ],
-        tool_filter=[RUN_CODE] if code_mode else "all",
+        tools=[RUN_CODE] if code_mode else "all",
     )
 
 
@@ -404,8 +410,8 @@ def build_chat_agent(
     A ``code_mode`` config additionally grants a ``CodeMode`` capability
     scoped to exactly the agent's granted tool names: the model writes
     Python that calls those tools as functions, executed in the Monty
-    sandbox. ``tool_calls_limit=None`` means "pick the right default" -
-    4 for chat, 16 for code mode; an explicit value always wins.
+    sandbox. ``tool_calls_limit=None`` means "pick the right default"
+    (``turn_limits``); an explicit value always wins, counted as tool calls.
     """
     providers: list[ContextProvider[Any]] = list(context_providers)
     if config.context_modules:
@@ -416,11 +422,6 @@ def build_chat_agent(
         )
     effective_capabilities: list[Any] = list(capabilities)
     effective_capabilities.extend(agent_capabilities(config))
-    effective_limit = tool_calls_limit
-    if config.code_mode and effective_limit is None:
-        effective_limit = CODE_MODE_TOOL_CALLS_LIMIT
-    if effective_limit is None:
-        effective_limit = DEFAULT_TOOL_CALLS_LIMIT
     return ToolChatAgent(
         model=model,
         model_name=model_name,
@@ -434,7 +435,7 @@ def build_chat_agent(
             temperature=config.temperature,
             max_tokens=config.max_tokens,
         ),
-        tool_calls_limit=effective_limit,
+        usage_limits=turn_limits(config.code_mode, tool_calls_limit),
         action=chat_action(config.slug),
         recorder=recorder,
         capabilities=effective_capabilities,

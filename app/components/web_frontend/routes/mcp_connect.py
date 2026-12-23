@@ -14,7 +14,6 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.components.backend.middleware.security_headers import policy
 from app.components.mcp import oauth, tokens
-from app.components.mcp.http import CONNECT
 from app.components.web_frontend.confirming import confirm_dialog
 from app.components.web_frontend.nav import section, settings_nav
 from app.components.web_frontend.rendering import (
@@ -40,7 +39,7 @@ APPS = section("settings").path + "/apps"
 APP_COLUMNS = tuple(c for c in TOKEN_COLUMNS if c[0] != "hint")
 
 
-@router.get(f"{CONNECT}/{{ask_id}}", response_class=HTMLResponse)
+@router.get(f"{oauth.CONNECT}/{{ask_id}}", response_class=HTMLResponse)
 async def connect_page(request: Request, ask_id: str) -> HTMLResponse:
     held = or_404(await oauth.asked(ask_id))
     return templates.TemplateResponse(
@@ -61,7 +60,7 @@ async def connect_page(request: Request, ask_id: str) -> HTMLResponse:
     )
 
 
-@router.post(f"{CONNECT}/{{ask_id}}")
+@router.post(f"{oauth.CONNECT}/{{ask_id}}")
 async def connect_answer(
     ask_id: str,
     holder: int | None = Depends(get_token_holder),

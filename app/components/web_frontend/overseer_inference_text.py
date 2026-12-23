@@ -21,18 +21,22 @@ from app.components.inference import (
     metrics,
     sampler,
 )
+from app.components.inference import library as model_library
 from app.components.inference import overview as engines
 from app.components.inference.activity import get_inference_activity
 from app.components.inference.engine import BaseInferenceEngine, InferenceServerStatus
 from app.components.inference.formatting import format_quantization
+from app.components.inference.library import Shelf
 from app.components.inference.metrics import EngineMetrics
+from app.components.inference.restart import switchable
 from app.core import discovery, series
 from app.core.concurrency import background
-from app.core.formatting import format_duration_ms, format_relative_time
+from app.core.formatting import format_bytes, format_duration_ms, format_relative_time
 from app.core.log import logger
 from app.core.model_picker import format_context_window
 
-from .overseer_live import ServerPage, view_events
+from . import overseer_inference_library as library_page
+from .overseer_live import LiveBlock, ServerPage
 from .overseer_nav import SectionRequest
 from .rendering import status_cell
 
@@ -60,12 +64,16 @@ FAILED = {"load": "Load failed", "unload": "Unload failed"}
 MODELS_EVENTS = f"{PARTIALS}/models/events"
 MODELS_EVENT = "inference-models"
 MODELS_TEMPLATE = "pages/overseer/inference/_models_table.html"
+MODELS_LIVE = LiveBlock(MODELS_EVENTS, MODELS_EVENT, MODELS_TEMPLATE)
 ACTIVITY_EVENTS = f"{PARTIALS}/activity/events"
 ACTIVITY_EVENT = "inference-activity"
 ACTIVITY_BODY = "pages/overseer/inference/_text_activity_body.html"
 OVERVIEW_EVENTS = f"{PARTIALS}/overview/events"
 OVERVIEW_EVENT = "inference-overview"
 OVERVIEW_BODY = "pages/overseer/inference/_text_overview_body.html"
+# Where a restart engine's next model is selected (``RESTARTS``), with the
+# AI service's selection: its host side restarts it there.
+SELECTION_PATH = "/selection"
 # The inference sampler's tick: every viewer reads its one reading.
 MODELS_INTERVAL_SECONDS = series.TICK_SECONDS
 
@@ -187,9 +195,12 @@ def model_rows(
             "model": m.name,
             "build": _build(m.details),
             "context": format_context_window(m.details.context_length) or "-",
+            "tokens": m.details.context_length,
             "can": ", ".join(c for c in CAPABILITIES if c in (m.capabilities or ()))
             or "-",
             "size": f"{m.size_gb:.1f} GB" if m.size else "-",
+            "bytes": m.size,
+            "modified_at": m.modified_at,
             "modified": format_relative_time(m.modified_at),
             "state": _state(m.name, warm, warming),
             "loaded": m.name in warm,
@@ -219,16 +230,57 @@ async def _warming(server: InferenceServerStatus) -> dict[str, str]:
 
 
 async def models_view() -> dict[str, Any]:
+    """The Models table, as its stream sends it."""
+    view = await _models_view(await library_shelf())
+    await library_page.mark(view.get("library", []))
+    return view
+
+
+async def _models_view(shelf: Shelf | None) -> dict[str, Any]:
     """The Models table's context: the server as it is now, plus what this
-    process has in flight."""
+    process has in flight; an engine with a library (``inference.library``)
+    has its machine's models in place of the ones it serves."""
     server, base_url = await series.reading(sampler.SAMPLER)
-    return _reach(server, base_url) | {
+    engine = inference_engine_class()
+    served = model_rows(server, await _warming(server))
+    view = {
+        "engine": engine,
         "partials": PARTIALS,
-        "models": model_rows(server, await _warming(server)),
         "can_move": server.can_load_unload,
-        "models_events": MODELS_EVENTS,
-        "models_event": MODELS_EVENT,
     }
+    if shelf is None:
+        off = [model_library.not_running(engine)] if engine.library() else []
+        return view | _reach(server, base_url) | {"models": served, "library_off": off}
+    return view | {
+        "library": library_page.held_rows(shelf, served),
+        "library_errors": library_page.errors(shelf),
+        "library_free": format_bytes(shelf.free),
+        "usable": switchable(engine),
+        "selection_path": SELECTION_PATH,
+        "confirm_path": library_page.CONFIRM,
+    }
+
+
+async def library_shelf() -> Shelf | None:
+    """The engine's library as its host side last said it, where it has one
+    that is running. Read each time, never kept: a small file here, whose
+    age is how one that stopped is told."""
+    engine = inference_engine_class()
+    return await model_library.read(engine) if engine.library() else None
+
+
+async def _models(req: SectionRequest) -> dict[str, Any]:
+    """The Models tab: the live table, and under it the models to get."""
+    shelf = await library_shelf()
+    view: dict[str, Any] = await _models_view(shelf) | {"live_block": MODELS_LIVE}
+    if shelf is None:
+        return view
+    query = req.query.get("q", "").strip()
+    offers = await library_page.offers_view(
+        inference_engine_class(), shelf, query, req.query
+    )
+    await library_page.mark([*view["library"], *offers["offers"]])
+    return view | offers | {"library_url": req.path, "fills": True}
 
 
 async def _turns(engine: str) -> Sequence[Any]:
@@ -305,15 +357,11 @@ async def activity_view() -> dict[str, Any]:
     return {"events": await _activity_rows()}
 
 
-models_events = view_events(
-    MODELS_EVENT, MODELS_TEMPLATE, models_view, MODELS_INTERVAL_SECONDS
-)
-overview_events = view_events(
-    OVERVIEW_EVENT, OVERVIEW_BODY, overview_view, MODELS_INTERVAL_SECONDS
-)
-activity_events = view_events(
-    ACTIVITY_EVENT, ACTIVITY_BODY, activity_view, MODELS_INTERVAL_SECONDS
-)
+models_events = MODELS_LIVE.stream(models_view, MODELS_INTERVAL_SECONDS)
+OVERVIEW_LIVE = LiveBlock(OVERVIEW_EVENTS, OVERVIEW_EVENT, OVERVIEW_BODY)
+overview_events = OVERVIEW_LIVE.stream(overview_view, MODELS_INTERVAL_SECONDS)
+ACTIVITY_LIVE = LiveBlock(ACTIVITY_EVENTS, ACTIVITY_EVENT, ACTIVITY_BODY)
+activity_events = ACTIVITY_LIVE.stream(activity_view, MODELS_INTERVAL_SECONDS)
 
 
 async def context(tab: str, req: SectionRequest) -> dict[str, Any]:
@@ -322,15 +370,9 @@ async def context(tab: str, req: SectionRequest) -> dict[str, Any]:
     if not inference_engine_class().SERVES:
         return {"unset": engines.text_unset()}
     if tab == "activity":
-        return await activity_view() | {
-            "activity_events": ACTIVITY_EVENTS,
-            "activity_event": ACTIVITY_EVENT,
-        }
+        return await activity_view() | {"live_block": ACTIVITY_LIVE}
     if tab == "models":
-        return await models_view()
+        return await _models(req)
     if tab == PERFORMANCE[0]:
         return await _performance(req)
-    return await overview_view() | {
-        "overview_events": OVERVIEW_EVENTS,
-        "overview_event": OVERVIEW_EVENT,
-    }
+    return await overview_view() | {"live_block": OVERVIEW_LIVE}

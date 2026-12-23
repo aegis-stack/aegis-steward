@@ -99,6 +99,18 @@ async def publish_event(
         logger.debug(f"Failed to publish worker event: {e}")
 
 
+async def arq_running(redis_client: Any, job_ids: list[Any]) -> int:
+    """How many of an arq queue's ``job_ids`` have an in-progress key."""
+    if not job_ids:
+        return 0
+    return await redis_client.exists(
+        *(
+            f"{in_progress_key_prefix}{i if isinstance(i, str) else i.decode()}"
+            for i in job_ids
+        )
+    )
+
+
 async def arq_queue_depth(redis_client: Any, queue_name: str) -> tuple[int, int]:
     """``(waiting, running)`` on an arq queue, across every process.
 
@@ -109,14 +121,7 @@ async def arq_queue_depth(redis_client: Any, queue_name: str) -> tuple[int, int]
     # so ZCARD plus EXISTS over the first max_jobs x workers ids if a
     # backlog makes this heavy.
     job_ids = await redis_client.zrange(queue_name, 0, -1)
-    if not job_ids:
-        return 0, 0
-    running = await redis_client.exists(
-        *(
-            f"{in_progress_key_prefix}{i if isinstance(i, str) else i.decode()}"
-            for i in job_ids
-        )
-    )
+    running = await arq_running(redis_client, job_ids)
     return len(job_ids) - running, running
 
 
@@ -127,40 +132,46 @@ def arq_health_counts(raw: str | bytes) -> dict[str, int]:
     return {name: int(n) for name, n in re.findall(r"(j_\w+)=(\d+)", text)}
 
 
-async def read_queue_totals(redis_client: Any) -> dict[str, dict[str, int]]:
-    """Read absolute job totals per queue as a baseline for SSE.
+async def read_queue_totals_and_cursor(
+    redis_client: Any,
+) -> tuple[dict[str, dict[str, int]], str]:
+    """Per-queue job totals, the SSE baseline, and the stream id they hold to.
 
-    Called ONCE on SSE connect to establish a baseline. The SSE endpoint
-    then applies stream event deltas on top of this baseline.
-
-    Args:
-        redis_client: Redis connection (decode_responses=True).
+    Both are read in one ``MULTI``, so the SSE tail starts right after the
+    totals: no event is dropped (as tailing from ``$`` did) or counted twice.
+    If Redis fails, the totals are zero and the tail starts at the next event.
 
     Returns:
-        Per-queue dict with keys: queued, ongoing, completed, failed.
-        E.g. {"load_test": {"queued": 5, "ongoing": 2, "completed": 100, "failed": 1}}
+        ``({"load_test": {"queued": 5, "ongoing": 2, "completed": 100,
+        "failed": 1}}, "1700000000000-0")``, the id ``"0-0"`` on an empty stream.
     """
     from app.components.worker.registry import get_all_queue_metadata
 
-    queue_names = {
-        qt: meta["queue_name"] for qt, meta in get_all_queue_metadata().items()
+    queues = get_all_queue_metadata()
+    totals = {
+        qt: {"queued": 0, "ongoing": 0, "completed": 0, "failed": 0} for qt in queues
     }
-
-    totals: dict[str, dict[str, int]] = {}
-    for queue_type, queue_name in queue_names.items():
-        queued = ongoing = completed = failed = 0
-        try:
-            queued, ongoing = await arq_queue_depth(redis_client, queue_name)
-            health_data = await redis_client.get(f"{queue_name}:health-check")
-            counts = arq_health_counts(health_data) if health_data else {}
-            completed = counts.get("j_complete", 0)
-            failed = counts.get("j_failed", 0)
-        except Exception:
-            pass  # best-effort; counters stay 0
-        totals[queue_type] = {
-            "queued": queued,
-            "ongoing": ongoing,
-            "completed": completed,
-            "failed": failed,
-        }
-    return totals
+    try:
+        pipe = redis_client.pipeline(transaction=True)
+        for meta in queues.values():
+            pipe.zrange(meta["queue_name"], 0, -1)
+            pipe.get(f"{meta['queue_name']}:health-check")
+        pipe.xrevrange(WORKER_EVENT_STREAM, "+", "-", count=1)
+        *reads, newest = await pipe.execute()
+        for queue_type, job_ids, health in zip(
+            queues, reads[::2], reads[1::2], strict=True
+        ):
+            # ponytail: running is read just after the MULTI, so a job that
+            # starts in between counts twice; a Lua script if that shows.
+            running = await arq_running(redis_client, job_ids)
+            counts = arq_health_counts(health) if health else {}
+            totals[queue_type] = {
+                "queued": len(job_ids) - running,
+                "ongoing": running,
+                "completed": counts.get("j_complete", 0),
+                "failed": counts.get("j_failed", 0),
+            }
+    except Exception as e:
+        logger.warning(f"Worker SSE baseline read failed, starting at zero: {e}")
+        return totals, "$"
+    return totals, newest[0][0] if newest else "0-0"

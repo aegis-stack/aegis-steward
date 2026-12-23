@@ -12,6 +12,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.core.tools import registered_tool_names
 from app.services.finance.service import FinanceService
 from app.services.finance.utils import current_date
+from app.services.matters.answers import answer_sheet
 from app.services.matters.facts import FactService
 from app.services.matters.matters import MatterService
 from app.services.matters.requests import RequestService
@@ -102,7 +103,7 @@ async def test_requests_says_what_is_answered_and_what_is_missing(
     await service.cite(request_id, letter_id)
     await async_db_session.commit()
 
-    rows = (await ai_tools.requests(matter_id=matter_id))["requests"]
+    rows = (await ai_tools.requests(matter_id=matter_id, outstanding=False))["requests"]
 
     assert len(rows) == 1
     assert rows[0]["overdue"] is True
@@ -113,6 +114,60 @@ async def test_requests_says_what_is_answered_and_what_is_missing(
     answered = {item["asked"]: item["document_id"] for item in rows[0]["items"]}
     assert answered["A copy of the power of attorney"] == 99
     assert answered["Proof of GROSS monthly income"] is None
+
+
+async def test_what_is_outstanding_leaves_out_what_is_settled(
+    async_db_session: AsyncSession,
+) -> None:
+    """Asked what was still open, an open letter came with every item it ever
+    asked for, and "five open items" was said of two (2026-12-22)."""
+    matter_id, request_id = await _renewal(async_db_session)
+    service = RequestService(async_db_session)
+    first, *rest = await service.items(request_id)
+    await service.attach(first.id, 99, "Power of attorney.pdf")
+    await async_db_session.commit()
+
+    (row,) = (await ai_tools.requests(matter_id=matter_id))["requests"]
+
+    assert first.asked not in [item["asked"] for item in row["items"]]
+    assert len(row["items"]) == len(rest)
+    assert row["needed"] == row["total"] - row["settled"] == len(rest)
+
+
+async def test_alternatives_are_one_open_demand_and_say_so(
+    async_db_session: AsyncSession,
+) -> None:
+    """Any one of a group settles it: three ways to answer one demand were
+    three things still to find, on the sheet and to her."""
+    matter_id, request_id = await _renewal(async_db_session)
+    service = RequestService(async_db_session)
+    lead, *rest = await service.items(request_id)
+    other = await service.add_item(
+        request_id, asked="Or a signed designation", alternative_to=lead.id
+    )
+    await async_db_session.commit()
+
+    (row,) = (await ai_tools.requests())["requests"]
+    groups = {item["id"]: item["option_group"] for item in row["items"]}
+    assert row["needed"] == 1 + len(rest)
+    assert groups[lead.id] == groups[other.id] is not None
+    sheet = await answer_sheet(async_db_session, matter_id)
+    assert sheet["outstanding"] == 1 + len(rest)
+
+    await service.mark(other.id, "satisfied")
+    sheet = await answer_sheet(async_db_session, matter_id)
+    states = {one["item_id"]: one["state"] for one in sheet["answers"]}
+    assert sheet["outstanding"] == len(rest)
+    assert states[lead.id] == "waived"  # not to be found any more
+
+
+async def test_a_waived_letter_leaves_nothing_to_find(
+    async_db_session: AsyncSession,
+) -> None:
+    matter_id, request_id = await _renewal(async_db_session)
+    await RequestService(async_db_session).waive(request_id)
+
+    assert (await answer_sheet(async_db_session, matter_id))["outstanding"] == 0
 
 
 @pytest.mark.queryspy(allow_n_plus_one=True)  # by name, then by id: two calls in turn

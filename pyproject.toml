@@ -11,7 +11,9 @@ authors = [
 ]
 
 dependencies = [
-    "fastapi==0.116.1",
+    "fastapi==0.144.0",  # 0.145 dropped an option flet 0.28 passes it
+    # Direct for its floor: the versions under it have published advisories.
+    "starlette>=1.3.1,<2",
     "flet[all]==0.28.3",
     "uvicorn==0.35.0",
     # Alternate ASGI server, selected per run by `make serve ENGINE=granian`.
@@ -43,7 +45,7 @@ dependencies = [
     # server metadata, both YAML.
     "pyyaml>=6.0,<7",
     # The pastebox upload endpoint (pasted images) is multipart.
-    "python-multipart==0.0.9",
+    "python-multipart==0.0.37",
     "apscheduler==3.10.4",
     "redis==5.0.8",
     "arq==0.25.0",
@@ -53,10 +55,9 @@ dependencies = [
     "sqlalchemy>=2.0.0,<3",
     "aiosqlite>=0.19.0,<0.23",
     "greenlet>=1.1.0,<4",
-    # 3.4 needs starlette 1.x, which the fastapi pin above rules out.
-    "fastmcp>=3.2,<3.4",
+    "fastmcp>=3.4.10,<4",
     "jinja2>=3.1.0,<4",
-    "python-jose[cryptography]==3.3.0",
+    "python-jose[cryptography]==3.5.0",
     "bcrypt>=4.0.0,<6",
     "alembic==1.16.5",
     "pypdfium2>=5.0,<6",
@@ -64,8 +65,8 @@ dependencies = [
     # binary is a system package (see the Dockerfile).
     "pytesseract>=0.3.13,<0.4",
     "pillow>=13,<14",
-    "pydantic-ai-slim[openai,openai-realtime,google,google-realtime]>=2.51,<3",
-    "pydantic-ai-harness[codemode]>=0.24.0,<0.37",
+    "pydantic-ai-slim[openai,openai-realtime,google,google-realtime]>=2.60,<3",
+    "pydantic-ai-harness[codemode]>=0.83.0,<0.84",
     "httpx>=0.27.0,<0.29",
     "marko==2.1.3",
     "resend>=2.4.0,<3",

@@ -12,7 +12,7 @@ handlers live in ``routes/pages.py``, fragment handlers in
 import importlib.util
 
 from fastapi import APIRouter, FastAPI
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, iter_route_contexts
 
 CHANGES = "app.components.web_frontend.routes.partials.changes"
 # The queue as a list, and its cards that decide many rows at once.
@@ -20,6 +20,7 @@ CHANGES_QUEUE = f"{CHANGES}_queue"
 OVERSEER_CHAT = "app.components.web_frontend.routes.partials.overseer_ai_chat"
 SITE = "app.components.web_frontend.routes.site"
 MEETINGS = "app.components.web_frontend.routes.meetings"
+MCP_CONNECT = "app.components.web_frontend.routes.mcp_connect"
 
 
 def create_web_frontend_app() -> APIRouter:
@@ -60,7 +61,6 @@ def create_web_frontend_app() -> APIRouter:
         router as timeline_router,
     )
     from app.components.web_frontend.routes.matters import router as matters_router
-    from app.components.web_frontend.routes.mcp_connect import router as connect_router
     from app.components.web_frontend.routes.pages import router as pages_router
     from app.components.web_frontend.routes.policies import router as policies_router
     from app.components.web_frontend.routes.request_items import (
@@ -81,7 +81,6 @@ def create_web_frontend_app() -> APIRouter:
     router.include_router(facts_router)
     router.include_router(account_facts_router)
     router.include_router(signins_router)
-    router.include_router(connect_router, include_in_schema=False)
     router.include_router(policies_router)
     router.include_router(positions_router)
     router.include_router(contacts_router)
@@ -114,6 +113,11 @@ def create_web_frontend_app() -> APIRouter:
     if importlib.util.find_spec(MEETINGS) is not None:
         meetings = importlib.import_module(MEETINGS)
         router.include_router(meetings.router, include_in_schema=False)
+    # Signing an agent in over MCP, and the apps a person let in, on the
+    # stacks where someone can sign in to one.
+    if importlib.util.find_spec(MCP_CONNECT) is not None:
+        connect = importlib.import_module(MCP_CONNECT)
+        router.include_router(connect.router, include_in_schema=False)
     # The Overseer chat's live call: a socket, outside the pages' gate,
     # behind its own (routes/partials/overseer_ai_chat.py).
     if importlib.util.find_spec(OVERSEER_CHAT) is not None:
@@ -125,9 +129,9 @@ def create_web_frontend_app() -> APIRouter:
     if importlib.util.find_spec(SITE) is not None:
         site = importlib.import_module(SITE)
         router.include_router(site.router, include_in_schema=False)
-    for route in router.routes:
-        if isinstance(route, APIRoute):
-            route.tags = ["overseer" if "/overseer" in route.path else "web"]
+    for route in iter_route_contexts(router.routes):
+        if isinstance(own := route.original_route, APIRoute):
+            own.tags = ["overseer" if "/overseer" in route.path else "web"]
 
     return router
 

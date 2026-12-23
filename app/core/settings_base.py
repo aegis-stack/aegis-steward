@@ -10,6 +10,7 @@ from pydantic import model_validator
 
 from app.core.credential import shown
 from app.core.settings_errors import ErrorTrackingSettings
+from app.core.settings_outside import OutsideSystemSettings
 
 # Settings nothing reads any more. A .env written before still sets them,
 # and Settings refuses unknown names, so they are dropped on the way in.
@@ -19,11 +20,14 @@ RETIRED_SETTINGS = frozenset(
         "ALERT_COOLDOWN_MINUTES",
         "HEALTH_CHECK_ENABLED",
         "HEALTH_CHECK_INTERVAL_MINUTES",
+        "INSIGHT_COLLECTION_GITHUB_HOURS",
+        "INSIGHT_COLLECTION_PLAUSIBLE_HOURS",
+        "INSIGHT_COLLECTION_PYPI_HOURS",
     }
 )
 
 
-class SettingsBase(ErrorTrackingSettings):
+class SettingsBase(ErrorTrackingSettings, OutsideSystemSettings):
     """``Settings``' base, in place of ``BaseSettings``."""
 
     @model_validator(mode="before")

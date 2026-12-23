@@ -112,10 +112,10 @@ def chat_router(mount: ChatSurface, guard: Callable[..., Any]) -> APIRouter:
         if not chat.offers_calls(bound):
             raise HTTPException(status_code=404)
         # Shipped with calls alone (ai[voice] and a database), as is this page.
-        from .chat_live_lines import OPENINGS
+        from .chat_live_lines import allowed
 
         context = await chat.stage_context(bound, conversation_id)
-        context["opening"] = opening if opening in OPENINGS else None
+        context["opening"] = allowed(bound, opening)
         return _fragment(request, "partials/chat/stage.html", **context)
 
     @router.get("/conversations", response_class=HTMLResponse)
@@ -186,6 +186,7 @@ def chat_router(mount: ChatSurface, guard: Callable[..., Any]) -> APIRouter:
                 attachments=turn.attachments,
                 subject=bound.subject,
                 heard=turn.heard,
+                shown=True,  # the page draws a card under the answer it plays
                 lifted=lifted,
             ),
             page=bound.page_at(turn.page),
@@ -278,7 +279,7 @@ def chat_router(mount: ChatSurface, guard: Callable[..., Any]) -> APIRouter:
         @operator.post("/models", response_class=HTMLResponse)
         async def pick_model(
             request: Request,
-            model_id: Annotated[str, Form()],
+            model_id: Annotated[str, Form()] = "",
             q: Annotated[str, Form()] = "",
         ) -> Response:
             """A pick sets the chat model and updates the dialog in place

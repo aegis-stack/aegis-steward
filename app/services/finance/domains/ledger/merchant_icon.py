@@ -21,9 +21,11 @@ has the icon. Before this, a process restart emptied the in-memory cache
 and the next render paid ~130 sequential-ish upstream round trips inside
 the request (observed: a 946ms overview that spent ~99% on favicons).
 
-A domain that does not resolve is not an error - it is stored as a
-NEGATIVE row (NULL bytes) so it is not retried until the row ages out,
-and the frontend falls back to the initial-letter avatar, the same way an
+A key answered with no usable icon is not an error - it is stored as a
+NEGATIVE row (NULL bytes) so it is not retried until the row ages out.
+One nothing answered for (no network) is not stored: it is asked again
+after ``_UNANSWERED_RETRY_SECONDS``. Meanwhile
+the frontend falls back to the initial-letter avatar, the same way an
 unmatched merchant degrades everywhere else in this app.
 """
 
@@ -38,10 +40,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.brand_icons import (
     CONCURRENCY,
-    ICON_SIZE,
     TIMEOUT_SECONDS,
     UPSTREAM,
     domain_of,
+    favicon_params,
 )
 from app.core.concurrency import background
 from app.core.time import utcnow
@@ -70,6 +72,9 @@ _CACHE_MAX = 4096
 # A stored miss is retried this much later. Brands do gain favicons (a
 # payee's website gets set, a new brand launches), just not per-render.
 _NEGATIVE_RETRY = timedelta(days=7)
+# How long a key nothing answered for stays in flight, so a page viewed with
+# no network does not ask for every icon again each time.
+_UNANSWERED_RETRY_SECONDS = 600.0
 
 # Domains a background fill is already fetching - a burst of requests over
 # the same cold page must not schedule the same upstream fetch N times.
@@ -296,8 +301,10 @@ async def _fill_icons(domains: list[str]) -> None:
     negative row - in its own session (the requesting session is gone)."""
     from app.core.db import get_async_session
 
+    unanswered: set[str] = set()
     try:
         fetched = await _fetch_domains(domains)
+        unanswered = set(domains) - fetched.keys()
         async with get_async_session() as db:
             existing = await queries.icons_by_domains(db, fetched.keys())
             now = utcnow()
@@ -313,7 +320,11 @@ async def _fill_icons(domains: list[str]) -> None:
                     db.add(row)
                 _remember(domain, icon_b64)
     finally:
-        _IN_FLIGHT.difference_update(domains)
+        _IN_FLIGHT.difference_update(set(domains) - unanswered)
+        if unanswered:
+            asyncio.get_running_loop().call_later(
+                _UNANSWERED_RETRY_SECONDS, _IN_FLIGHT.difference_update, unanswered
+            )
 
 
 def upstream_request(key: str) -> tuple[str, dict[str, Any] | None]:
@@ -321,13 +332,13 @@ def upstream_request(key: str) -> tuple[str, dict[str, Any] | None]:
     domain goes through the favicon service."""
     if key.startswith(("http://", "https://")):
         return key, None
-    return UPSTREAM, {"sz": ICON_SIZE, "domain": key}
+    return UPSTREAM, favicon_params(key)
 
 
 async def _fetch_domains(domains: list[str]) -> dict[str, str | None]:
     """``{key: base64 png or None}`` fetched concurrently. None means the
     key answered with no usable icon - an answer worth storing, not an
-    error."""
+    error. A key nothing answered for is left out."""
     import httpx
 
     from app.core.safe_fetch import fetch_image
@@ -344,17 +355,14 @@ async def _fetch_domains(domains: list[str]) -> dict[str, str | None]:
                 # its asset host is one of those hops.
                 url, params = upstream_request(domain)
                 payload = await fetch_image(client, str(httpx.URL(url, params=params)))
+            except (httpx.TransportError, OSError):
+                return  # no network is no answer
             except Exception:
-                # Includes having no network at all, and a refused host.
-                # An icon is never worth failing the page it decorates.
+                # A refused host. An icon is never worth failing the page
+                # it decorates.
                 payload = None
         results[domain] = base64.b64encode(payload).decode() if payload else None
 
-    try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
-            await asyncio.gather(*(one(client, d) for d in domains))
-    except Exception:
-        # No network at all: report every domain as a miss so the negative
-        # rows still bound retries.
-        return {domain: results.get(domain) for domain in domains}
+    async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
+        await asyncio.gather(*(one(client, d) for d in domains))
     return results

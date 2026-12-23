@@ -26,7 +26,7 @@ from typing import Any
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.services.matters.requests import SETTLED
+from app.services.matters.requests import SETTLED, demand, needed
 
 # The three states an ask can be in on the sheet. "waived" and
 # "not_applicable" are SETTLED, not missing: somebody said the county
@@ -43,10 +43,14 @@ WAIVED = "waived"
 NOT_ASKED_FOR = tuple(status for status in SETTLED if status != "satisfied")
 
 
-def _state(status: str, has_evidence: bool) -> str:
+def _state(status: str, has_evidence: bool, wanted: bool) -> str:
+    """``wanted``: nothing answers its demand yet. An alternative to one
+    that is answered, or an ask on a waived letter, is not to be found."""
     if status in NOT_ASKED_FOR:
         return WAIVED
-    return ANSWERED if has_evidence or status == "satisfied" else MISSING
+    if has_evidence or status == "satisfied":
+        return ANSWERED
+    return MISSING if wanted else WAIVED
 
 
 async def answer_sheet(db: AsyncSession, matter_id: int) -> dict[str, Any]:
@@ -70,6 +74,7 @@ async def answer_sheet(db: AsyncSession, matter_id: int) -> dict[str, Any]:
     requests = RequestService(db)
     facts = await FactService(db).find(matter_id=matter_id)
     answers: list[dict[str, Any]] = []
+    outstanding = 0
     due: Any = None
 
     # The whole matter in a handful of queries, never one per row: a
@@ -86,9 +91,14 @@ async def answer_sheet(db: AsyncSession, matter_id: int) -> dict[str, Any]:
         # wants the date they are working to, not a list of them.
         if request.due_on and (due is None or request.due_on < due):
             due = request.due_on
-        for item in items_of.get(request.id, []):
+        items = items_of.get(request.id, [])
+        still = [] if request.status == "waived" else needed(items)
+        found = {demand(item) for item in still if links_of.get(item.id)}
+        wanted = {demand(item) for item in still} - found
+        outstanding += len(wanted)
+        for item in items:
             links = links_of.get(item.id, [])
-            state = _state(item.status, bool(links))
+            state = _state(item.status, bool(links), demand(item) in wanted)
             answers.append(
                 {
                     "item_id": item.id,
@@ -116,7 +126,7 @@ async def answer_sheet(db: AsyncSession, matter_id: int) -> dict[str, Any]:
         "reference": matter.reference,
         "due_on": due,
         "answers": answers,
-        "outstanding": sum(1 for one in answers if one["state"] == MISSING),
+        "outstanding": outstanding,
     }
 
 

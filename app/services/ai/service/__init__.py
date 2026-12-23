@@ -9,8 +9,8 @@ from app.services.shared import facade
 if TYPE_CHECKING:
     from app.services.ai.domains.chat import cards, memory_changes
     from app.services.ai.domains.chat.agent_loader import (
-        CODE_MODE_TOOL_CALLS_LIMIT,
         DEFAULT_AGENT_SLUG,
+        VOICE_AGENT_SLUG,
         AgentConfig,
         agent_capabilities,
         resolve_agent,
@@ -62,6 +62,8 @@ if TYPE_CHECKING:
     from app.services.ai.domains.chat.prompts import (
         DEFAULT_SYSTEM_PROMPT,
         build_system_prompt,
+        persona,
+        voice_of,
     )
     from app.services.ai.domains.chat.queries import (
         answer_levels,

@@ -50,11 +50,9 @@ class Settings(
     # var when the name is not just the slug prettied up.
     PROJECT_DISPLAY_NAME: str = ""
 
-    # Public-facing base URL (used to build absolute links in outgoing
-    # emails - receipts, password reset, subscription welcome, etc.).
-    # Override per environment via .env (e.g. https://app.your-domain.com);
-    # the localhost default keeps dev working without configuration.
-    PUBLIC_BASE_URL: str = "http://localhost:8000"
+    # The app's public address, for absolute links (emails, the MCP sign-in): set
+    # per environment in .env; empty, localhost on the port it is served on here.
+    PUBLIC_BASE_URL: str = ""
 
     # The name a server answers on, stamped into its .env by ``aegis
     # deploy``: an allowed host, and the public URL unless one is set.
@@ -119,12 +117,17 @@ class Settings(
 
     @model_validator(mode="after")
     def _default_api_base_url(self) -> Settings:
-        """Point the CLI at wherever this app is actually reachable."""
+        """Point the CLI, and the app's own links, at where it is reachable."""
+        port = self.WEBSERVER_HOST_PORT or self.PORT
         if not self.API_BASE_URL:
             # In a container, the webserver by name on its own port (not the host's).
             docker = f"webserver:{self.PORT}" if self.is_docker else None
-            local = f"{HOST_LOOPBACK}:{self.WEBSERVER_HOST_PORT or self.PORT}"
+            local = f"{HOST_LOOPBACK}:{port}"
             self.API_BASE_URL = f"http://{docker or local}"
+        if not self.PUBLIC_BASE_URL:
+            # A deployed server's stamped name, else this machine.
+            at = f"https://{self.DOMAIN}" if self.DOMAIN else f"http://localhost:{port}"
+            self.PUBLIC_BASE_URL = at
         return self
 
     # Development settings
@@ -687,9 +690,6 @@ class Settings(
         for name in (self.DOMAIN, urlsplit(self.API_BASE_URL).hostname):
             if name and name not in self.ALLOWED_HOSTS:
                 self.ALLOWED_HOSTS = [*self.ALLOWED_HOSTS, name]
-        if self.DOMAIN:
-            if "PUBLIC_BASE_URL" not in self.model_fields_set:
-                self.PUBLIC_BASE_URL = f"https://{self.DOMAIN}"
         return self
 
     @model_validator(mode="after")

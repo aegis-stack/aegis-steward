@@ -4,6 +4,7 @@ family holds (``redis_facts``)."""
 
 from __future__ import annotations
 
+import asyncio
 from fnmatch import fnmatchcase
 from typing import Any, TypeVar
 
@@ -90,6 +91,9 @@ class FakeRedis:
         items = self.lists.get(key, [])
         return items[start:] if end == -1 else items[start : end + 1]
 
+    async def llen(self, key: str) -> int:
+        return len(self.lists.get(key, []))
+
     async def zadd(self, key: str, mapping: dict[str, float]) -> None:
         self.zsets.setdefault(key, {}).update(mapping)
 
@@ -154,6 +158,45 @@ class FakeRedis:
         ]
         return newest[:count] if count else newest
 
+    async def xadd(
+        self,
+        key: str,
+        fields: dict[str, Any],
+        maxlen: int | None = None,
+        **_options: Any,
+    ) -> str:
+        stream = self.streams.setdefault(key, [])
+        seq = self.added.get(key, len(stream)) + 1
+        self.added[key] = seq
+        entry_id = f"1000-{seq}"
+        stream.append((entry_id, {str(k): str(v) for k, v in fields.items()}))
+        if maxlen:
+            del stream[:-maxlen]
+        return entry_id
+
+    async def xread(
+        self,
+        streams: dict[str, str],
+        count: int | None = None,
+        block: int | None = None,
+    ) -> list[tuple[str, list[tuple[str, dict[str, str]]]]]:
+        """Each stream's entries after its id; none is no wait here."""
+        out: list[tuple[str, list[tuple[str, dict[str, str]]]]] = []
+        for key, last_id in streams.items():
+            last_parts = tuple(int(p) for p in last_id.split("-"))
+            newer = [
+                entry
+                for entry in self._of("stream", key)
+                if tuple(int(p) for p in entry[0].split("-")) > last_parts
+            ]
+            if count:
+                newer = newer[:count]
+            if newer:
+                out.append((key, newer))
+        if not out and block:  # a reader in a loop still lets others run
+            await asyncio.sleep(min(block, 10) / 1000)
+        return out
+
     async def xlen(self, key: str) -> int:
         return len(self._of("stream", key))
 
@@ -170,8 +213,8 @@ class FakeRedis:
     async def srem(self, key: str, *members: str) -> None:
         self.sets.get(key, set()).difference_update(members)
 
-    async def exists(self, key: str) -> int:
-        return int(self._type(key) != "none")
+    async def exists(self, *keys: str) -> int:
+        return sum(int(self._type(key) != "none") for key in keys)
 
     async def command_getkeys(self, *command: str) -> list[str]:
         """``COMMAND GETKEYS``, for one-key commands: the first argument."""

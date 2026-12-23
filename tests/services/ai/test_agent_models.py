@@ -9,7 +9,10 @@ from sqlmodel import Session, select
 
 from app.core.tools import register_tool, unregister_tool
 from app.services.ai.domains.chat.builtin_fetchers import APP_MAP
-from app.services.ai.domains.chat.prompts import get_default_system_prompt
+from app.services.ai.domains.chat.prompts import (
+    SPOKEN_SECTION,
+    get_default_system_prompt,
+)
 from app.services.ai.domains.chat.sentiment import (
     SENTIMENT_AGENT_SLUG,
     SENTIMENT_SYSTEM_PROMPT,
@@ -18,6 +21,7 @@ from app.services.ai.domains.chat.summary import SUMMARIZER, SUMMARY_PROMPT
 from app.services.ai.domains.chat.tools import resolve_tools
 from app.services.ai.fixtures.agent_fixtures import (
     DEFAULT_AGENT_SLUG,
+    VOICE_AGENT_SLUG,
     built_in_agents,
     load_agent_fixtures,
 )
@@ -63,6 +67,21 @@ class TestAgentSeed:
         agent = _agent(session, SENTIMENT_AGENT_SLUG)
         assert agent.system_prompt == SENTIMENT_SYSTEM_PROMPT
         assert agent.deployment_id is None and agent.is_active
+
+    def test_seeds_her_voice(self, session: Session) -> None:
+        """Heard on a call she extends the default agent: her spoken
+        section leads the prompt, where a local model reads it (closing a
+        long prompt, the call's rules were passed over, 2026-12-17), and
+        her grants are left empty, so the default agent's are hers."""
+        load_agent_fixtures(session)
+        agent = session.exec(select(Agent).where(Agent.slug == VOICE_AGENT_SLUG)).one()
+        assert agent.extends == DEFAULT_AGENT_SLUG and agent.is_active
+        assert agent.system_prompt == SPOKEN_SECTION
+        assert (agent.tools, agent.context_modules, agent.knowledge_base_ids) == (
+            [],
+            [],
+            [],
+        )
 
     def test_seeds_the_summarizer(self, session: Session) -> None:
         """Its own row, so the conversation fold's model is picked in Agents

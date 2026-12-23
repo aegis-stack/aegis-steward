@@ -1,5 +1,5 @@
 """Matters' reads: the contacts mail's senders are matched against, and
-the cards that offered to add one."""
+the cards that offered to add one; the letters on every open case."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.services.change_queue import PendingChange
 from app.services.mail.models import MailMessage
+from app.services.matters.models import Matter, Request
 from app.services.matters.models.core import Party
 
 
@@ -50,3 +51,16 @@ async def contact_cards(db: AsyncSession) -> list[PendingChange]:
         .order_by(col(PendingChange.id))
     )
     return list(rows.all())
+
+
+async def letters_on_open_cases(db: AsyncSession) -> list[Request]:
+    """Every open case's requests, the nearest deadline first, in one query."""
+    query = (
+        select(Request)
+        .join(Matter, col(Matter.id) == Request.matter_id)
+        .where(Matter.status == "open")
+        .where(col(Matter.deleted_at).is_(None))
+        .where(col(Request.deleted_at).is_(None))
+        .order_by(col(Request.due_on))
+    )
+    return list((await db.exec(query)).all())

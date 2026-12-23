@@ -4,7 +4,8 @@ Seeds the default ``assistant`` agent so a fresh project behaves exactly
 like pre-registry chat: same system prompt, same sampling defaults. The
 agent loader resolves this row on DB backends and falls back to the same
 in-code definition on the memory backend, so this seed is the single DB
-source of the default agent. Beside it, the ``sentiment`` agent the
+source of the default agent. Beside it, her voice (the row a call
+answers as, extending hers), the ``sentiment`` agent the
 scorer runs as and the ``summarizer`` the conversation fold runs as, so
 their models are picked in Agents, and the app map, the
 context module the default agent always has (``app_map``).
@@ -22,10 +23,12 @@ from app.core.seed import missing_rows, seed_rows
 from app.core.tools import get_tool, load_tools, registered_tool_names
 from app.services.ai.domains.chat.agent_loader import (
     DEFAULT_AGENT_SLUG,
+    VOICE_AGENT_SLUG,
     default_agent_config,
 )
 from app.services.ai.domains.chat.agent_registry import grant_new, seed_agent
 from app.services.ai.domains.chat.builtin_fetchers import APP_MAP
+from app.services.ai.domains.chat.prompts import NO_GRANTS, voice_of
 from app.services.ai.domains.chat.sentiment import (
     SENTIMENT_AGENT_SLUG,
     SENTIMENT_MAX_TOKENS,
@@ -43,6 +46,7 @@ load_tools()
 
 __all__ = [
     "DEFAULT_AGENT_SLUG",
+    "VOICE_AGENT_SLUG",
     "NO_CHAT_GRANTS",
     "built_in_agents",
     "default_agent_definition",
@@ -92,14 +96,14 @@ def default_agent_definition(
     }
 
 
-# What a batch agent (sentiment, summarizer, reviewer) leaves off the
-# chat's seed: no memory, knowledge, tools or code.
-NO_CHAT_GRANTS: dict[str, Any] = {
-    "context_modules": [],
-    "knowledge_base_ids": [],
-    "tools": [],
-    "code_mode": False,
-}
+# What a batch agent (sentiment, summarizer, reviewer, the eval judge)
+# leaves off the chat's seed: no memory, knowledge, tools or code.
+NO_CHAT_GRANTS: dict[str, Any] = NO_GRANTS | {"code_mode": False}
+
+
+def voice_agent_definition() -> dict[str, Any]:
+    """The seed row for the default agent heard on a call (``voice_of``)."""
+    return voice_of(default_agent_definition(), VOICE_AGENT_SLUG, "Assistant (voice)")
 
 
 def sentiment_agent_definition() -> dict[str, Any]:
@@ -160,6 +164,7 @@ def built_in_agents(
     folds = discovery.present("app.services.ai.domains.chat.summary")
     return [
         default_agent_definition(tools, modules),
+        voice_agent_definition(),
         sentiment_agent_definition(),
         *([summarizer_agent_definition()] if folds else []),
         reviewer_agent_definition(),

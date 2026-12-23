@@ -139,10 +139,13 @@ services:
     environment:
       CHOKIDAR_USEPOLLING: "true"
       CHOKIDAR_INTERVAL: "1000"
+      NPM_CONFIG_UPDATE_NOTIFIER: "false"  # it asks npm's registry too
     entrypoint: sh
+    # Installed only when something is missing: npm asks its registry at
+    # every install, and a start needs no network.
     command:
       - -c
-      - npm install --no-audit --no-fund --silent && exec sh /code/app/components/web_frontend/tailwind_watch.sh
+      - (npm ls >/dev/null 2>&1 || npm install --no-audit --no-fund --silent) && exec sh /code/app/components/web_frontend/tailwind_watch.sh
     profiles:
       - dev
 

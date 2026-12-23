@@ -12,6 +12,7 @@ from hashlib import sha256
 from typing import Any, Literal
 
 from app.core.key_family import KeyFamily
+from app.core.redis_streams import decoded
 from app.services.system.errors import scripts
 from app.services.system.errors.models import (
     MAX_PAYLOAD,
@@ -19,7 +20,6 @@ from app.services.system.errors.models import (
     ErrorOccurrence,
     ErrorSearch,
 )
-from app.services.system.redis_keys import decoded
 
 InsertResult = Literal["inserted", "replay", "expired", "fenced"]
 PREFIX = "aegis:errors:"

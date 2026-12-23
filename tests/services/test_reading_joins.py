@@ -181,6 +181,27 @@ class TestAStatementAnswersAnAsk:
 
         assert await _cards(db, "document.evidence_link") == []
 
+    @pytest.mark.asyncio
+    async def test_an_ask_an_alternative_answered_is_left_alone(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        db = async_db_session
+        matter_id, party_id, item_id = await _matter_with_an_ask(
+            db, ask="account_balance"
+        )
+        service = RequestService(db)
+        item = await service.item(item_id)
+        assert item is not None
+        other = await service.add_item(
+            item.request_id, asked="Or a letter from the bank", alternative_to=item_id
+        )
+        await service.mark(other.id, "satisfied")
+        document_id = await _statement_on(db, matter_id, party_id)
+
+        await propose_joins(db, document_ids=[document_id], owner_user_id=None)
+
+        assert await _cards(db, "document.evidence_link") == []
+
 
 class TestAnUnmappedAskIsNamed:
     """An ask nobody mapped is an ask no recorded figure can ever meet.

@@ -19,6 +19,7 @@ from fastapi.routing import APIRoute
 from starlette.routing import BaseRoute
 
 from app.core import exposure, secrets, source_index
+from app.core.app_routes import api_routes
 from app.core.ontology import calls
 from app.core.ontology.model import Mode
 from app.core.source_index import Index, within
@@ -68,11 +69,7 @@ def find(routes: Iterable[BaseRoute], key: str) -> APIRoute | None:
     """The route behind a ``"<METHOD> <path>"`` key, or None."""
     method, _, path = key.partition(" ")
     return next(
-        (
-            r
-            for r in routes
-            if isinstance(r, APIRoute) and r.path == path and method in r.methods
-        ),
+        (r for r in api_routes(routes) if r.path == path and method in r.methods),
         None,
     )
 
@@ -150,13 +147,20 @@ async def of(key: str) -> DryPath:
     """The running app's route behind ``key`` (``"GET /api/v1/..."``),
     walked off the event loop (it reads the source); ValueError naming the
     form when there is none."""
-    from app.components.backend.main import get_configured_app
+    from app.components.backend.main import app_or_built
 
-    app = get_configured_app()
-    found = find(app.routes if app else [], key)
+    app = await asyncio.to_thread(app_or_built)
+    found = find(app.routes, key)
     if found is None:
         raise ValueError(f"No route {key!r}; name one as 'METHOD /path'.")
     return await asyncio.to_thread(walk, found)
+
+
+def require_code_shown() -> None:
+    """ValueError, saying why, where the app's source is hidden
+    (``exposure.refusal``): a dry path and a read of the code are its lines."""
+    if off := exposure.refusal(exposure.CODE):
+        raise ValueError(f"The source is hidden here: {off}")
 
 
 def walk(route: APIRoute) -> DryPath:
@@ -165,8 +169,7 @@ def walk(route: APIRoute) -> DryPath:
     every hop is a line of it."""
     from app.core.ontology import current
 
-    if not exposure.shown(exposure.CODE):
-        raise ValueError("The source is hidden here: turn on Overseer > Code.")
+    require_code_shown()
     return trace(anchor(route), ids={n.id for n in current().nodes})
 
 

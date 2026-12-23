@@ -5,22 +5,26 @@ Overseer pages call, faked here."""
 
 from pathlib import Path
 import struct
+from typing import Any
 
 import pytest
 
 from app.core import hearing_server, speech_server
 from tests._cli import invoke
 from tests._fake_ollama import (
+    ARRIVING,
     HEARING_READY,
     PARAKEET,
     RUNNING,
+    SHELF,
     SPEECH_READY,
     hearing,
     metered,
     serve,
+    shelved,
     speaking,
 )
-from tests._speech_server import WHISPER
+from tests._speech_server import HALFWAY, HALFWAY_SAID, WHISPER
 
 
 @pytest.fixture(autouse=True)
@@ -88,6 +92,19 @@ def test_hearing_says_what_it_holds_and_what_is_in_memory(
     assert result.exit_code == 0
     assert f"{PARAKEET} (in memory)" in result.output
     assert f"{WHISPER}\n" in result.output
+
+
+def test_hearing_fetching_its_first_model_says_that_not_to_start_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = {"available": False, "models": [], "fetching": {PARAKEET: HALFWAY}}
+    hearing(monkeypatch, HEARING_READY.model_copy(update=first))
+
+    result = invoke(["inference", "hearing"])
+
+    assert result.exit_code == 1
+    assert f"speaches is downloading its model ({HALFWAY_SAID})" in result.output
+    assert "Start it" not in result.output
 
 
 @pytest.mark.parametrize("action", hearing_server.ACTIONS)
@@ -413,13 +430,32 @@ def test_llama_unload_with_nothing_loaded_says_so(
     assert "Nothing loaded" in result.output
 
 
-def test_splash_serves_its_model_where_the_app_reaches_it(
+def _followed(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """What ``inference splash`` runs, without running it: the engine its
+    host side keeps on the selection (``restart.follow``) and its serve
+    command for a model. Splash itself installed (``which``)."""
+    import shutil
+
+    from app.components.inference import restart
+
+    followed: list[Any] = []
+
+    async def follow(engine: Any, command: Any) -> None:
+        followed.append((engine, command))
+
+    monkeypatch.setattr(restart, "follow", follow)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/opt/{name}")
+    return followed
+
+
+def test_splash_serves_the_selected_model_where_the_app_reaches_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``make splash``: this process becomes Splash serving SPLASH_MODEL on
-    SPLASH_BASE_URL's port, with SPLASH_ARGS as typed, accepting the Host a
-    container asks for: Splash refuses one it was not started accepting
-    (403), and from a container the app asks for ``host.docker.internal``."""
+    """``make splash``: Splash on SPLASH_BASE_URL's port, with SPLASH_ARGS as
+    typed, accepting the Host a container asks for: Splash refuses one it
+    was not started accepting (403), and from a container the app asks for
+    ``host.docker.internal``. Which model is the selection's, kept by its
+    host side (``restart``), SPLASH_MODEL unless one is chosen."""
     from app.components.inference.splash import SplashEngine
     from app.core.config import settings
 
@@ -428,38 +464,60 @@ def test_splash_serves_its_model_where_the_app_reaches_it(
     monkeypatch.setattr(
         SplashEngine, "configured_url", classmethod(lambda cls: "http://localhost:8097")
     )
-    became = _became(monkeypatch)
+    followed = _followed(monkeypatch)
 
     assert invoke(["inference", "splash"]).exit_code == 0
-    assert became == [
-        [
-            "splash",
-            "serve",
-            "--model",
-            "owner/repo:Q4",
-            "--port",
-            "8097",
-            "--allowed-host",
-            "host.docker.internal",
-            "--idle-release",
-            "1h",
-        ]
+    [(engine, command)] = followed
+    assert engine is SplashEngine
+    assert command("owner/chosen:Q8") == [
+        "splash",
+        "serve",
+        "--model",
+        "owner/chosen:Q8",
+        "--port",
+        "8097",
+        "--allowed-host",
+        "host.docker.internal",
+        "--idle-release",
+        "1h",
     ]
+
+
+def test_splash_refuses_a_model_it_is_too_old_for_before_it_downloads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Started on a model family newer than it, Splash downloaded the
+    weights and failed at serve: its host side refuses first
+    (``restart.servable``), and the command says why, how to upgrade."""
+    from app.components.inference import restart
+
+    _followed(monkeypatch)
+
+    async def refuses(engine: Any, command: Any) -> None:
+        raise restart.CannotServeError("owner/new is too new")
+
+    monkeypatch.setattr(restart, "follow", refuses)
+
+    result = invoke(["inference", "splash"])
+
+    assert result.exit_code == 1
+    assert "owner/new is too new" in result.output
 
 
 def test_splash_not_installed_says_how_to_get_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import os
+    import shutil
 
-    def missing(path: str, argv: list[str]) -> None:
-        raise FileNotFoundError(path)
+    from app.core.config import settings
 
-    monkeypatch.setattr(os, "execvp", missing)
+    monkeypatch.setattr(settings, "SPLASH_MODEL", "owner/repo:Q4")
+    followed = _followed(monkeypatch)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
 
     result = invoke(["inference", "splash"])
 
-    assert result.exit_code == 1
+    assert result.exit_code == 1 and followed == []
     assert "brew install" in result.output
 
 
@@ -477,17 +535,20 @@ def test_mlx_audio_serves_where_the_app_reaches_it(
     host = tmp_path / "mlx_audio_host.py"  # it ships with ai[voice] alone
     host.write_text("")
     monkeypatch.setattr(inference, "MLX_AUDIO_HOST", host)
+    # Pinned: a release fetched at a restart changed what it refuses, mid-use.
+    assert "==" in inference.MLX_AUDIO_PACKAGE
     became = _became(monkeypatch)
     for url, port in (("http://localhost:8891/v1", "8891"), (None, "8881")):
         monkeypatch.setattr(settings, "MLX_AUDIO_BASE_URL", url)
 
+        assert "==" in inference.MLX_AUDIO_PACKAGE
         assert invoke(["inference", "mlx-audio"]).exit_code == 0
         assert became.pop() == [
             "uvx",
             "--python",
             "3.12",
             "--from",
-            "mlx-audio[server]",
+            inference.MLX_AUDIO_PACKAGE,
             "python",
             str(inference.MLX_AUDIO_HOST),
             "--port",
@@ -547,3 +608,81 @@ def test_model_says_when_the_engine_refuses(monkeypatch: pytest.MonkeyPatch) -> 
 
     assert result.exit_code != 0
     assert "could not load" in result.output
+
+
+def test_models_are_those_here_and_the_ones_it_suggests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shelved(monkeypatch, ARRIVING)
+
+    said = invoke(["inference", "models"]).output
+
+    assert "qwen2.5:7b: 18.6 GB (serving)" in said
+    assert "owner/Next-4bit: downloading, 953.7 MB of 8.4 GB" in said
+    assert "owner/Huge-4bit" in said and "May not fit the disk" in said
+
+
+def test_search_finds_models_or_says_why_not(monkeypatch: pytest.MonkeyPatch) -> None:
+    shelved(monkeypatch, SHELF)
+    found = invoke(["inference", "search", "found"]).output
+    assert "owner/Found-4bit" in found
+    assert "released Dec 19, 2026, updated Dec 20, 2026" in found
+    down = invoke(["inference", "search", "down"])
+    assert down.exit_code == 1 and "did not answer" in down.output
+
+
+def test_a_download_is_watched_until_it_is_here(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.cli import inference
+    from app.components.inference import library
+    from app.components.inference.library import Held
+
+    asked = shelved(monkeypatch, SHELF)
+    here = SHELF.model_copy(update={"held": [Held(model="owner/Next-4bit", size=9)]})
+    shelves = iter([SHELF, ARRIVING, here])
+
+    async def read(engine: object) -> object:
+        return next(shelves)
+
+    monkeypatch.setattr(library, "read", read)
+    monkeypatch.setattr(inference, "WATCH_SECONDS", 0)
+
+    result = invoke(["inference", "download", "owner/Next-4bit"])
+
+    assert result.exit_code == 0 and asked == [("fetch", "owner/Next-4bit")]
+    assert "953.7 MB of 8.4 GB" in result.output and "on this machine" in result.output
+
+
+def test_the_library_says_what_it_will_not_do(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = shelved(monkeypatch, SHELF)
+    assert invoke(["inference", "remove", SHELF.serving]).exit_code == 1
+    assert invoke(["inference", "remove", "owner/Here-4bit"]).exit_code == 0
+    assert asked == [("remove", "owner/Here-4bit")]
+
+    shelved(monkeypatch, None)
+    assert "not running" in invoke(["inference", "models"]).output
+
+
+def test_a_download_cancelled_elsewhere_ends_the_watch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another model's failed removal is not this download's."""
+    from app.cli import inference
+    from app.components.inference import library
+    from app.components.inference.library import Failed
+
+    shelved(monkeypatch, SHELF)
+    other = Failed(model="owner/Other", action="remove", why="not this one")
+    shelves = iter([SHELF, ARRIVING.model_copy(update={"failed": other})])
+
+    async def read(engine: object) -> object:
+        return next(shelves, SHELF)
+
+    monkeypatch.setattr(library, "read", read)
+    monkeypatch.setattr(inference, "WATCH_SECONDS", 0)
+
+    result = invoke(["inference", "download", "owner/Next-4bit"])
+
+    assert result.exit_code == 1 and "was cancelled" in result.output
+    assert "not this one" not in result.output

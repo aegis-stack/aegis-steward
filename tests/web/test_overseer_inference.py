@@ -19,9 +19,10 @@ from app.components.inference.engine import (
     ModelDetails,
 )
 from app.components.inference.llamacpp import LlamaCppEngine
+from app.components.web_frontend import overseer_inference as inference_page
 from app.components.web_frontend import overseer_inference_speech as speech_page
 from app.components.web_frontend import overseer_inference_text as text_page
-from app.core import hearing_server, speech_server
+from app.core import hearing_server, series, speech_server
 from app.services.system.models import ComponentStatus, ComponentStatusType
 from tests import _fake_splash
 from tests._fake_ollama import (
@@ -36,7 +37,7 @@ from tests._fake_ollama import (
     speaking,
 )
 from tests.web.dom import chart_json, one, select, stat, table_text, text
-from tests.web.overseer import sent_events, sign_in, status_with
+from tests.web.overseer import frame_html, sent_events, sign_in, status_with
 
 PAGE = "/overseer/components/inference"
 TEXT = f"{PAGE}/ollama"  # the fixture serves Ollama's pages
@@ -138,15 +139,16 @@ def test_the_overview_is_a_row_per_engine(
 ) -> None:
     speaking(monkeypatch, SPEECH_READY.model_copy(update={"memory_bytes": 812 * 2**20}))
 
-    rows = _engines(_get(signed_in))
+    page = _get(signed_in)
+    rows = _engines(page)
 
     assert set(rows) == {"Ollama", speech_server.NAME}
     assert rows["Ollama"]["Job"] == "Text"
     assert "qwen2.5:7b" in rows["Ollama"]["Loaded"]
     assert rows["Ollama"]["Memory"] == "4.2 GB"
     assert rows[speech_server.NAME]["Memory"] == "812.0 MB"
-    links = select(_get(signed_in), "#inference-engines tbody a")
-    assert {a.get("href") for a in links} >= {TEXT, SPEECH}
+    links = select(page, "#inference-engines tbody a")
+    assert SPEECH in {a.get("href") for a in links}
 
 
 def test_a_row_that_reports_no_memory_says_so_never_zero(
@@ -373,7 +375,7 @@ def test_a_loaded_model_offers_unload_and_an_idle_one_load(
 def test_the_row_buttons_post_to_the_actions(signed_in: TestClient) -> None:
     """A mangled attribute leaves htmx posting to the page itself (a 404)."""
     buttons = select(
-        _get(signed_in, TEXT, "models"), "#inference-models button[hx-post]"
+        _get(signed_in, TEXT, "models"), "#inference-models [role=menu] button[hx-post]"
     )
     assert {b.get("hx-post") for b in buttons} == {
         f"{text_page.PARTIALS}/load",
@@ -389,7 +391,7 @@ def test_an_engine_that_cannot_move_its_model_offers_no_buttons(
     fixed = SERVING.model_copy(update={"can_load_unload": False})
     monkeypatch.setattr(FakeClient, "status", fixed)
     page = _get(signed_in, TEXT, "models")
-    assert select(page, "#inference-models button[hx-post]") == []
+    assert select(page, "#inference-models :is(button[hx-post], details)") == []
     assert "Loaded" in _rows(page)["qwen2.5:7b"]
 
 
@@ -745,6 +747,54 @@ async def test_the_overview_stream_sends_what_it_holds(
 
     [sent] = [e for e in events if e.startswith(f"event: {text_page.OVERVIEW_EVENT}")]
     assert "qwen2.5:7b" in sent
+
+
+def test_the_engines_overview_streams(signed_in: TestClient) -> None:
+    """A server started or stopped shows on its row without a reload
+    (mlx-audio came up and the page still said Unreachable, 2026-12-16)."""
+    live = one(_get(signed_in), "#inference-engines-live")
+
+    assert live.get("sse-connect") == inference_page.ENGINES_EVENTS
+    assert one(live, "#inference-engines")
+
+
+@pytest.mark.asyncio
+async def test_the_engines_stream_sends_each_engine_as_last_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    serve(monkeypatch)
+    speaking(monkeypatch, SPEECH_DOWN)
+
+    events = await sent_events(inference_page.engines_events(max_frames=1))
+
+    [sent] = [
+        e for e in events if e.startswith(f"event: {inference_page.ENGINES_EVENT}")
+    ]
+    rows = _engines(frame_html(sent))
+    assert rows[speech_server.NAME]["State"] == overview.STATES[False]
+    assert rows["Ollama"]["State"] == overview.STATES[True]
+
+
+@pytest.mark.asyncio
+async def test_the_engines_stream_sends_a_row_again_as_its_server_is_read_anew(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pushed by the sampler's reading changing, with no timer: a server
+    that comes up is on its row as soon as it is read."""
+    monkeypatch.setattr(series, "TICK_SECONDS", 0.0)
+    serve(monkeypatch)
+    speaking(monkeypatch, SPEECH_DOWN)
+    await overview.read_overview(None)  # each sampler's first reading is kept
+    stream = inference_page.engines_events()
+    first = _engines(frame_html(await anext(stream)))
+
+    speaking(monkeypatch, SPEECH_READY)
+    await series.sample(sampler.SPEECH, cadence=sampler.SPEECH.idle_interval)
+    second = _engines(frame_html(await asyncio.wait_for(anext(stream), 5)))
+    await stream.aclose()
+
+    assert first[speech_server.NAME]["State"] == overview.STATES[False]
+    assert second[speech_server.NAME]["State"] == overview.STATES[True]
 
 
 def test_activity_streams(signed_in: TestClient) -> None:

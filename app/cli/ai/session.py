@@ -232,9 +232,7 @@ async def _interactive_chat_session(
 
             console.print()  # Blank line between You: and Illiana:
 
-            use_streaming = _use_streaming(
-                ai_service.config.provider, requested=stream
-            )
+            use_streaming = _use_streaming(ai_service.config.provider, requested=stream)
 
             try:
                 if use_streaming:

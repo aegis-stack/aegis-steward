@@ -41,9 +41,6 @@ AMEND = "ask.amend"
 FIGURE = "fact.record"
 PROPOSED_BY = "reading"
 
-# An ask is answerable while nobody has answered it.
-OPEN = "needed"
-
 
 async def propose_joins(
     db: AsyncSession, *, document_ids: list[int], owner_user_id: int | None = None
@@ -116,7 +113,7 @@ async def _join_one(
     db: AsyncSession, document_id: int, owner_user_id: int | None
 ) -> list[Any]:
     from app.services.matters.matters import MatterService
-    from app.services.matters.requests import RequestService
+    from app.services.matters.requests import RequestService, needed
 
     matter_id = await MatterService(db).for_document(document_id)
     if matter_id is None:
@@ -124,12 +121,11 @@ async def _join_one(
         return []
     figure = await _figure_stated(db, document_id)
     requests = RequestService(db)
-    letters = await requests.for_matter(matter_id)
+    letters = [r for r in await requests.for_matter(matter_id) if r.status == "open"]
     items = [
         item
         for group in (await requests.items_of([int(r.id) for r in letters])).values()
-        for item in group
-        if item.status == OPEN
+        for item in needed(group)
     ]
     if not items:
         return []

@@ -14,7 +14,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.components.mcp import http, tokens
 from app.core.config import settings
+from app.core.time import utcnow
+from app.core.tokens import use_due
 from app.core.tools import current_owner_user_id, register_tool
+from app.models.user import User
 from app.services.shared.deps import get_owner_user_id
 from tests._session import opens
 from tests.components.mcp_calls import Recorder
@@ -331,14 +334,46 @@ def test_the_webserver_serves_it_at_mcp(client: TestClient) -> None:
 
 
 def test_connect_says_how_a_client_signs_in_over_http() -> None:
-    """The URL alone (the client signs the person in), or a token made by
-    hand for a client that cannot open a browser."""
+    """The URL alone where the client can sign a person in, and with a
+    token anywhere."""
     from app.services.system import ui_mcp
 
-    signs_in, token = [
+    lines = [
         c["command"] for c in ui_mcp.connect() if "--transport http" in c["command"]
     ]
 
-    assert signs_in.endswith(f"{http.PATH}/")
-    assert token.startswith(signs_in)
-    assert "Authorization: Bearer" in token
+    assert all(http.public_url() in line for line in lines)
+    assert "Authorization: Bearer" in lines[-1]
+    assert len(lines) == (2 if http.sign_in() else 1)
+
+
+async def test_a_tokens_use_is_noted_once_a_minute(
+    granted: None, async_db_session: AsyncSession, token_owner: int | None
+) -> None:
+    """Not a write on every request."""
+    value = await _token(async_db_session, token_owner, "read")
+
+    assert await http.McpTokens().verify_token(value) is not None
+
+    (row,) = await tokens.live(async_db_session, token_owner)
+    await async_db_session.refresh(row)
+    assert row.last_used_at is not None and not use_due(row.last_used_at)
+
+
+@pytest.mark.parametrize("gone", [{"is_active": False}, {"deleted_at": utcnow()}])
+async def test_a_disabled_or_deleted_persons_token_is_refused(
+    granted: None,
+    async_db_session: AsyncSession,
+    token_owner: int,
+    gone: dict[str, Any],
+) -> None:
+    """Their agents lose the app when they do."""
+    value = await _token(async_db_session, token_owner, "read")
+    assert await http.McpTokens().verify_token(value) is not None
+
+    owner = await async_db_session.get(User, token_owner)
+    assert owner is not None
+    owner.sqlmodel_update(gone)
+    await async_db_session.commit()
+
+    assert await http.McpTokens().verify_token(value) is None

@@ -18,6 +18,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.core.tools import result_data
 from app.services import change_queue
 from app.services.change_queue import ChangeDisplayRow, PendingChange, follow_ups
+from app.services.change_queue.schemas import WAITS
 from tests._change_queue import (
     BREAKS_AT_FLUSH,
     GONE,
@@ -642,7 +643,10 @@ async def test_the_chat_tool_proposes_a_registered_type(
         conversation_id="conv-1",
     ):
         result = result_data(await chat_tools.propose(NOTE, {"text": "from chat"}))
+        batch = result_data(await chat_tools.propose_many(NOTE, [{"text": "a"}]))
 
+    # The last thing she reads before she answers: filed is not done.
+    assert result["say"] == batch["say"] == WAITS
     assert result["status"] == "pending"
     assert result["title"] == "Write a note"
     assert result["display"] == [{"label": "Note", "value": "from chat"}]

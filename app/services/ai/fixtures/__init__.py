@@ -4,15 +4,29 @@ Provides seed data for LLM vendors, models, pricing, and the default
 agent registry row.
 """
 
+from typing import Any
+
 from sqlmodel import Session
 
-from app.services.ai.fixtures.agent_fixtures import load_agent_fixtures
+from app.services.ai.fixtures.agent_fixtures import built_in_agents, load_agent_fixtures
 from app.services.ai.fixtures.llm_fixtures import load_all_llm_fixtures
 from app.services.finance.service import (
     context_module_definitions,
     finance_agent_definitions,
 )
 from app.services.mail.tools import DEFAULT_AGENT_TOOLS as MAIL_TOOLS
+
+
+def _service_agents() -> list[dict[str, Any]]:
+    """The agents other services seed."""
+    return [
+        *finance_agent_definitions(),
+    ]
+
+
+def agent_definitions() -> list[dict[str, Any]]:
+    """Every agent this app seeds, as its code has them now."""
+    return [*built_in_agents(), *_service_agents()]
 
 
 def load_agent_registry_fixtures(session: Session) -> dict[str, int]:
@@ -28,7 +42,7 @@ def load_agent_registry_fixtures(session: Session) -> dict[str, int]:
     """
     return load_agent_fixtures(
         session,
-        finance_agent_definitions(),
+        _service_agents(),
         context_module_definitions(),
         assistant_tools=MAIL_TOOLS,
     )
@@ -42,6 +56,7 @@ def load_all_ai_fixtures(session: Session) -> dict[str, int]:
 
 
 __all__ = [
+    "agent_definitions",
     "load_agent_fixtures",
     "load_agent_registry_fixtures",
     "load_all_ai_fixtures",

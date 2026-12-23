@@ -77,6 +77,11 @@ ENV PYTHONUNBUFFERED=1 \
     VIRTUAL_ENV=/opt/venv \
     PATH="/opt/venv/bin:$PATH"
 
+# Nothing here reports home: onnxruntime sends usage to Microsoft, and
+# pydantic-ai asks for its newest version.
+ENV ORT_DISABLE_TELEMETRY=1 \
+    PYDANTIC_AI_NO_VERSION_CHECK=1
+
 WORKDIR /code
 
 # The dependencies alone, as the lock has them (``--frozen``, as the
@@ -95,6 +100,14 @@ COPY . /code
 # names) are here: the dependencies are already in place.
 RUN --mount=type=cache,target=${UV_CACHE_DIR} \
     uv sync --frozen
+
+# The models that hear when a caller is done (voice/cascade/turns.py), where
+# the app looks for them, so a call in a new container needs no network. The
+# build cache keeps them, so a code change downloads neither again.
+RUN --mount=type=cache,target=/tmp/turn-detection \
+    python -c "from pathlib import Path; from app.services.ai.domains.voice.cascade import turns; turns.fetch_models(Path('/tmp/turn-detection'))" && \
+    mkdir -p /root/.cache/turn-detection && \
+    cp /tmp/turn-detection/*.onnx /root/.cache/turn-detection/
 
 # Overlay the compiled stylesheet from the css-build stage. It is gitignored,
 # so it is absent from the build context; this is the only thing that puts it

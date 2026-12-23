@@ -38,15 +38,17 @@ from app.services.ai.domains.voice.catalog import (
     get_tts_provider,
     voice_name,
 )
+from app.services.ai.domains.voice.models import DEFAULT_STT_MODELS, STTProvider
 from app.services.ai.domains.voice.tts.config import get_tts_config
 from app.services.ai.domains.voice.tts.server import QWEN_BASE
 from app.services.ai.models.voice import CallSetup, VoiceProfile
 from tests._session import opens
-from tests._speech_server import PARAKEET
 from tests._voice_catalog import keep_voice_settings, no_voices
 from tests._voice_settings import A_CLIP
 from tests.web.dom import none, one, oob, select, text, triggers
 from tests.web.overseer import AI, on_session, sign_in, status_with
+
+PARAKEET = DEFAULT_STT_MODELS[STTProvider.HEARING_SERVER]
 
 VOICES = f"{OVERSEER.path}/voices"
 # A realtime model a live call can run on.
@@ -539,7 +541,7 @@ class TestCalls:
         assert (setup.stt_model, setup.stt_provider) == (PARAKEET, "hearing_server")
         assert settings.STT_MODEL == PARAKEET
         hears = one(response.text, f'[data-call-part="{chat_calls.HEARS}"]')
-        assert text(one(hears, "[data-name]")) == "Parakeet TDT 0.6B v3 (speaches)"
+        assert text(one(hears, "[data-name]")) == "Parakeet TDT 0.6B v3"
         assert chat_calls.LOCAL["label"] in text(hears)
 
     async def test_a_pick_sets_what_calls_run_on_and_leaves_the_voice(
@@ -764,6 +766,7 @@ class TestSpeaksAs:
         )
         none(nova, "[data-voice-pick]")
 
+    @pytest.mark.queryspy(threshold=3)  # the request, then its check: 2 by design
     async def test_a_realtime_call_refuses_a_voice_on_another_vendor(
         self,
         hx: TestClient,
@@ -780,6 +783,7 @@ class TestSpeaksAs:
         active = await profiles.active_profile(async_db_session)
         assert active is not None and active.name == "Marin"
 
+    @pytest.mark.queryspy(threshold=3)  # the request, then its check: 2 by design
     async def test_one_that_cannot_be_heard_is_refused_with_why(
         self,
         hx: TestClient,
@@ -1000,6 +1004,7 @@ class TestThePronunciationList:
     """The saved list (the Voice page's Pronunciation tab) is what every
     voice says, wherever it speaks."""
 
+    @pytest.mark.queryspy(threshold=3)  # saved, then loaded: 2 by design
     async def test_the_app_starts_with_the_saved_list(
         self, async_db_session: AsyncSession
     ) -> None:
@@ -1010,6 +1015,7 @@ class TestThePronunciationList:
 
         assert spoken.pronounced("Steward") == "stew-ard"
 
+    @pytest.mark.queryspy(threshold=3)  # saved, then loaded: 2 by design
     async def test_a_voice_outside_the_webserver_says_the_saved_list(
         self, async_db_session: AsyncSession
     ) -> None:

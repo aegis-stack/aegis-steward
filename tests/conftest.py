@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+from types import SimpleNamespace
 from typing import Any
 
 # Before any app import reads settings: a developer .env with a real
@@ -63,6 +64,7 @@ import_all_models()
 # column does not turn every known entry into a new one.
 from tests import _queryspy_shape  # noqa: E402
 from tests._files import forget  # noqa: E402
+from tests._offline import refused  # noqa: E402
 
 # ``--shard K/N`` for CI's parallel test jobs; importing the hooks registers them.
 from tests._shard import (  # noqa: E402, F401
@@ -105,6 +107,15 @@ def _signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "AUTH_ENABLED", False)
+
+
+@pytest.fixture(autouse=True)
+def _offline() -> Generator[None]:
+    """Every test runs with the network off, and fails if the app reached
+    for an outside host in it (``tests/_offline.py``)."""
+    with refused() as asked:
+        yield
+    assert asked == [], f"reached for the internet: {sorted(set(asked))}"
 
 
 # Sign-in attempts are counted in the shared cache, which outlives a test:
@@ -318,6 +329,30 @@ def _no_speech_server(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_icon_fetches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Payee icons come from memory and the table only: the background
+    fill would reach the favicon service. An empty cache per test keeps one
+    test's seeded icon out of the next."""
+    from app.services.finance.domains.ledger import merchant_icon
+
+    monkeypatch.setattr(merchant_icon, "_CACHE", {})
+    monkeypatch.setattr(merchant_icon, "_schedule_fill", lambda domains: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_text_engine_at_boot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An app started in a test registers no local models: the engine that
+    answered would be the dev machine's, and each model new to the test's
+    catalog is looked up on Hugging Face."""
+    from app.components.backend.startup import llm_catalog
+
+    async def none(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(models_added=0)
+
+    monkeypatch.setattr(llm_catalog, "sync_llm_catalog", none)
+
+
+@pytest.fixture(autouse=True)
 def _no_load_cost_measuring(monkeypatch: pytest.MonkeyPatch) -> None:
     """A page asking what each part costs to load (``load_cost``) starts
     measuring in the background, a Python per part: no test starts one."""
@@ -344,8 +379,10 @@ def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, ...]]:
 
     enqueued: list[tuple[object, ...]] = []
 
-    async def enqueue(name: str, queue: str, *args: object, **_: object) -> None:
+    async def enqueue(name: str, queue: str, *args: object, **_: object) -> Any:
         enqueued.append((name, queue, *args))
+        # A handle, as the pool gives: a started job records its task id.
+        return SimpleNamespace(job_id=f"{name}:{len(enqueued)}")
 
     cache = CacheService()
     monkeypatch.setattr(pools, "enqueue_task", enqueue)
@@ -491,16 +528,32 @@ def client(app: FastAPI) -> Generator[TestClient]:
         yield test_client
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def files(tmp_path: Path) -> Generator[Any]:
     """The object store (``app.core.storage``), on disk in the test's own
-    directory and put back after it."""
+    directory and put back after it. Every test's: one that keeps a file
+    without asking for this reached the store the app is set up with (a
+    project on S3 failed 11 clip tests at its first CI run, no server to
+    connect to)."""
     from app.core.storage import FilesystemStorage, set_storage
 
     store = FilesystemStorage(tmp_path)
     set_storage(store)
     yield store
     set_storage(None)
+
+
+@pytest.fixture
+def outside_db(
+    async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> AsyncSession:
+    """The test's session, where what is kept of outside systems is read
+    and written (``app.components.database.outside``)."""
+    from app.components.database import outside
+    from tests._session import opens
+
+    monkeypatch.setattr(outside, "get_async_session", opens(async_db_session))
+    return async_db_session
 
 
 @pytest.fixture
@@ -759,7 +812,6 @@ def clip_speech(
     """What each clip made of a voice was said as (``clips.cloned``), no
     engine asked: the voice, the line, and whether the test's session held
     a transaction (its write lock) meanwhile. Said as silence."""
-    from types import SimpleNamespace
 
     from app.services.ai.domains.voice import clips
     from app.services.ai.domains.voice.tts.realtime import wav
