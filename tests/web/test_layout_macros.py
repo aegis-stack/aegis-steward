@@ -480,9 +480,9 @@ class TestTheAppShell:
         page = templates.env.from_string(
             '{% extends "layouts/app_shell.html" %}{% block app_content %}x{% endblock %}'
         ).render()
-        one(page, "dialog#dialog")
+        # The modal, and the side drawer (``hx_drawer``'s).
+        assert [d.get("id") for d in select(page, "dialog")] == ["dialog", "drawer"]
         none(one(page, "main#app-content"), "dialog")
-        assert len(select(page, "dialog")) == 1
 
 
 class TestDropdownPanel:

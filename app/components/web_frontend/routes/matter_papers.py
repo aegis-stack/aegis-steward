@@ -9,16 +9,16 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from sqlmodel.ext.asyncio.session import AsyncSession
 from starlette.responses import Response
 
 from app.components.web_frontend.documents import file_upload, papers_on
 from app.components.web_frontend.nav import section
-from app.components.web_frontend.rendering import dialog, dialog_done
+from app.components.web_frontend.rendering import dialog, dialog_done, or_404
 from app.components.web_frontend.routes.requests import ACCEPTS
-from app.core.db import get_async_session
 from app.services.finance.deps import get_owner_user_id
+from app.services.matters.deps import get_matter_service
 from app.services.matters.matters import MatterService
 from app.services.matters.service import matter_tag
 
@@ -39,10 +39,12 @@ async def matter_papers(db: AsyncSession, matter_id: int) -> list[dict[str, Any]
 
 
 @router.get("/{matter_id:int}/documents/new", include_in_schema=False)
-async def new_paper(request: Request, matter_id: int) -> Response:
-    async with get_async_session() as db:
-        if await MatterService(db).get(matter_id) is None:
-            raise HTTPException(status_code=404)
+async def new_paper(
+    request: Request,
+    matter_id: int,
+    matters: MatterService = Depends(get_matter_service),
+) -> Response:
+    or_404(await matters.get(matter_id))
     return dialog(
         request,
         "partials/matters/paper.html",
@@ -58,6 +60,7 @@ async def add_paper(
     matter_id: int,
     file: Annotated[UploadFile | None, File()] = None,
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """Put a document on the case without saying yet what it answers.
 
@@ -65,11 +68,9 @@ async def add_paper(
     often not known at the moment somebody finds the paper.
     """
 
-    async with get_async_session() as db:
-        if await MatterService(db).get(matter_id) is None:
-            raise HTTPException(status_code=404)
-        document = await file_upload(
-            db, file, owner_user_id=owner_user_id, tags=(matter_tag(matter_id),)
-        )
-        await db.commit()
+    or_404(await matters.get(matter_id))
+    document = await file_upload(
+        matters.db, file, owner_user_id=owner_user_id, tags=(matter_tag(matter_id),)
+    )
+    await matters.db.commit()
     return dialog_done(f"{SECTION.path}/{matter_id}/papers", f"Filed {document.title}")

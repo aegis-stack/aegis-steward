@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import date, datetime, time
 from typing import Any
 
-from sqlalchemy import exists, func
+from sqlalchemy import String, cast, exists, func, literal
 from sqlalchemy.orm import aliased
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -39,12 +39,12 @@ async def unfiled_documents(
 ) -> list[int]:
     """Live documents filed under nobody and nothing: no sender, no
     account. What a new fact reads again (``reading.filing``)."""
-    from app.services.finance.constants import account_tag
+    from app.services.finance.constants import ACCOUNT_TAG_PREFIX
     from app.services.matters.models import PARTY_TAG_PREFIX
 
     filed = select(DocumentTag.document_id).where(
         col(DocumentTag.label).startswith(PARTY_TAG_PREFIX)
-        | col(DocumentTag.label).startswith(account_tag(0)[:-1])
+        | col(DocumentTag.label).startswith(ACCOUNT_TAG_PREFIX)
     )
     query = select(Document.id).where(
         Document.deleted_at.is_(None), col(Document.id).not_in(filed)
@@ -360,6 +360,23 @@ async def pages_for(
     return list(rows)
 
 
+async def pages_tagged(db: AsyncSession, label: str, kind: str) -> list[DocumentPage]:
+    """Every extracted page of the live ``kind`` documents tagged ``label``,
+    in page order: a case's statements, in one query."""
+    rows = await db.exec(
+        select(DocumentPage)
+        .join(Document, col(Document.id) == DocumentPage.document_id)
+        .join(DocumentTag, col(DocumentTag.document_id) == Document.id)
+        .where(
+            DocumentTag.label == label,
+            Document.kind == kind,
+            col(Document.deleted_at).is_(None),
+        )
+        .order_by(col(DocumentPage.document_id), col(DocumentPage.page_number))
+    )
+    return list(rows.all())
+
+
 async def first_pages(
     db: AsyncSession, document_ids: list[int]
 ) -> dict[int, DocumentPage]:
@@ -415,3 +432,38 @@ async def document_ids_by_tag_prefix(
     for label, document_id in rows:
         grouped.setdefault(str(label), []).append(int(document_id))
     return grouped
+
+
+async def filed_accounts(
+    db: AsyncSession, *, tag: str | None = None
+) -> dict[int, list[dict[str, Any]]]:
+    """The accounts each document (with ``tag``) is filed on, and whose each
+    is (None: ours), in one query. A title says neither, and a parent's statement was read
+    as missing for ours (2026-12-22)."""
+    from app.services.finance.constants import ACCOUNT_TAG_PREFIX
+    from app.services.finance.service import FinanceAccount, FinanceSubject
+
+    label = literal(ACCOUNT_TAG_PREFIX) + cast(FinanceAccount.id, String)
+    query = (
+        select(
+            DocumentTag.document_id,
+            FinanceAccount.id,
+            FinanceAccount.name,
+            FinanceSubject.name,
+        )
+        .join(FinanceAccount, label == DocumentTag.label)
+        .outerjoin(FinanceSubject, FinanceSubject.id == FinanceAccount.subject_id)
+    )
+    if tag is not None:
+        also = aliased(DocumentTag)
+        query = query.where(
+            exists().where(
+                also.document_id == DocumentTag.document_id, also.label == tag
+            )
+        )
+    rows = await db.exec(query)
+    filed: dict[int, list[dict[str, Any]]] = {}
+    for document_id, account_id, name, whose in rows.all():
+        on = {"account_id": account_id, "account": name, "whose": whose}
+        filed.setdefault(document_id, []).append(on)
+    return filed

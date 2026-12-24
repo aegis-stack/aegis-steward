@@ -24,17 +24,19 @@ import pytest
 from tests.web.dom import none, one, select, text
 from tests.web.matters import account_held_by, forget_matter, matter_referenced
 
+pytestmark = pytest.mark.usefixtures("app_database")
+
 
 @pytest.fixture
 def renewal(client: Any) -> Any:
     """A matter with an answered ask, an unanswered one, and a waived
     one - the three states the sheet has to tell apart.
 
-    Built through the app's OWN routes, not a session fixture: matters
-    routes open their own sessions against the app-owned engine, so data
-    written to ``async_db_session`` lands in a different database than
-    the page reads. Going through the routes also means this exercises
-    the real wiring rather than a hand-built shape.
+    Built through the app's OWN routes, not a session fixture: this
+    module's routes run on the app-owned engine (``app_database``), so
+    data written to ``async_db_session`` lands in a different database
+    than the page reads. Going through the routes also means this
+    exercises the real wiring rather than a hand-built shape.
 
     The title is unique per test because the app-owned database is
     SESSION scoped - matters accumulate across tests, and "the only

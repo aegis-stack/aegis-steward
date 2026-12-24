@@ -26,6 +26,7 @@ from app.components.web_frontend.routes.matter_faces import face
 from app.core.db import get_async_session
 from app.services.finance.deps import get_owner_user_id
 from app.services.finance.utils import current_date
+from app.services.matters.deps import get_matter_service
 from app.services.matters.matters import MatterService
 from app.services.matters.service import MATTER_EVENT_KINDS
 from app.services.matters.timeline import MatterEventService, timeline
@@ -53,12 +54,15 @@ def _links_to(moment: dict[str, Any], matter_id: int) -> str:
 
 
 @router.get("/{matter_id:int}/timeline", include_in_schema=False)
-async def matter_timeline(request: Request, matter_id: int) -> Response:
+async def matter_timeline(
+    request: Request,
+    matter_id: int,
+    matters: MatterService = Depends(get_matter_service),
+) -> Response:
     """The case as a sequence: what arrived, what was answered, what was
     said on the phone."""
-    async with get_async_session() as db:
-        context = await face(db, matter_id, "timeline")
-        moments = await timeline(db, matter_id)
+    context = await face(matters, matter_id, "timeline")
+    moments = await timeline(matters.db, matter_id)
     return render(
         request,
         "pages/matter_timeline.html",
@@ -72,9 +76,12 @@ async def matter_timeline(request: Request, matter_id: int) -> Response:
 
 
 @router.get("/{matter_id:int}/events/new", include_in_schema=False)
-async def new_event(request: Request, matter_id: int) -> Response:
-    async with get_async_session() as db:
-        or_404(await MatterService(db).get(matter_id))
+async def new_event(
+    request: Request,
+    matter_id: int,
+    matters: MatterService = Depends(get_matter_service),
+) -> Response:
+    or_404(await matters.get(matter_id))
     return _event_dialog(request, matter_id, errors=[])
 
 
@@ -109,33 +116,32 @@ async def add_event(
     kind: Annotated[str, Form()] = "note",
     summary: Annotated[str, Form()] = "",
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """What happened that left nothing behind: a call, a mailing, a visit."""
-    async with get_async_session() as db:
-        if await MatterService(db).get(matter_id) is None:
-            raise HTTPException(status_code=404)
-        try:
-            # The day it happened, not the day it was typed: somebody
-            # enters Tuesday's call on Friday.
-            when = date.fromisoformat(occurred_at) if occurred_at else current_date()
-            await MatterEventService(db).add(
-                matter_id=matter_id,
-                occurred_at=when,
-                kind=kind,
-                summary=summary,
-                owner_user_id=owner_user_id,
-            )
-        except ValueError as exc:
-            return _event_dialog(
-                request,
-                matter_id,
-                errors=[str(exc)],
-                occurred_at=occurred_at,
-                kind=kind,
-                summary=summary,
-                status_code=422,
-            )
-        await db.commit()
+    or_404(await matters.get(matter_id))
+    try:
+        # The day it happened, not the day it was typed: somebody
+        # enters Tuesday's call on Friday.
+        when = date.fromisoformat(occurred_at) if occurred_at else current_date()
+        await MatterEventService(matters.db).add(
+            matter_id=matter_id,
+            occurred_at=when,
+            kind=kind,
+            summary=summary,
+            owner_user_id=owner_user_id,
+        )
+    except ValueError as exc:
+        return _event_dialog(
+            request,
+            matter_id,
+            errors=[str(exc)],
+            occurred_at=occurred_at,
+            kind=kind,
+            summary=summary,
+            status_code=422,
+        )
+    await matters.db.commit()
     return dialog_done(
         f"{SECTION.path}/{matter_id}/timeline",
         "Added",

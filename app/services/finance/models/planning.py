@@ -18,7 +18,11 @@ from sqlalchemy import (
 from sqlmodel import Field, SQLModel
 
 from app.core.time import utcnow
-from app.services.finance.constants import DEFAULT_END_AGE, DEFAULT_RETIRE_AGE
+from app.services.finance.constants import (
+    DEFAULT_END_AGE,
+    DEFAULT_RETIRE_AGE,
+    PRICE_HIKE_THRESHOLD,
+)
 from app.services.finance.models.base import (
     _FK,
     _SCHEMA,
@@ -162,6 +166,13 @@ class FinanceRecurringStream(SQLModel, table=True):
         should have to know the rule; it lives here.
         """
         return self.expected_amount or self.average_amount or 0
+
+    @property
+    def went_up(self) -> bool:
+        """Its last payment ran well over what it usually costs: the price
+        alert's rule, and the bills tool's. Any cent above the usual made
+        every second power bill a price rise (2026-12-23)."""
+        return 0 < self.amount * PRICE_HIKE_THRESHOLD < (self.last_amount or 0)
 
     @property
     def pay_days(self) -> list[int]:

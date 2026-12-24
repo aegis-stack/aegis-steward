@@ -332,6 +332,15 @@ def said_value(value_cents: int | None, period: str = "once", text: str = "") ->
     )
 
 
+def in_words(fact: dict[str, Any]) -> tuple[str, str]:
+    """What a fact (``drawn``'s, or the ``facts`` tool's) is, and what it
+    says."""
+    return (
+        fact["label"] or fact["attribute_label"] or fact["attribute"],
+        said_value(fact["value_cents"], fact["period"], fact["text_value"] or ""),
+    )
+
+
 def one_line(fact: Fact) -> str:
     """One fact as a single line: what it is, and what it says.
 
@@ -339,12 +348,4 @@ def one_line(fact: Fact) -> str:
     asks before removing one - and a figure that reads two ways is two
     figures to the person deciding which of the duplicates to take off.
     """
-    said = drawn(fact)
-    return " · ".join(
-        part
-        for part in (
-            said["label"] or said["attribute_label"],
-            said_value(fact.value_cents, fact.period, fact.text_value or ""),
-        )
-        if part
-    )
+    return " · ".join(part for part in in_words(drawn(fact)) if part)

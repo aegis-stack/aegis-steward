@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, Response
 from app.components.web_frontend import chat_surface
 from app.components.web_frontend.chat_surface import ChatSurface
 from app.components.web_frontend.nav import section
-from app.components.web_frontend.rendering import render
+from app.components.web_frontend.rendering import render, templates
 from app.components.web_frontend.routes.partials.chat_live import live_router
 from app.components.web_frontend.routes.partials.chat_surface import chat_router
 from app.services.ai.service import keep_warm
@@ -39,6 +39,8 @@ async def _signed_in() -> None:
 router = chat_router(STEWARD, _signed_in)
 # The page's live call (``chat_live``): a socket, included beside ``router``.
 sockets = live_router(STEWARD, _signed_in)
+# For the shell's drawer, whose header is on every page (``app_chat_path``).
+templates.env.globals["app_chat_approvals"] = chat_surface.approvals_url(STEWARD)
 
 
 @router.get("", response_class=HTMLResponse, include_in_schema=False)

@@ -275,10 +275,10 @@ async def _waiting(
     a total that can be read: one read for the documents, one for their
     pages."""
     from app.services.documents.models import Document, DocumentPage, DocumentTag
-    from app.services.finance.constants import transaction_tag
+    from app.services.finance.constants import TRANSACTION_TAG_PREFIX
 
     filed = select(DocumentTag.document_id).where(
-        col(DocumentTag.label).startswith(transaction_tag(0)[:-1])
+        col(DocumentTag.label).startswith(TRANSACTION_TAG_PREFIX)
     )
     query = select(Document).where(
         Document.kind == "receipt",

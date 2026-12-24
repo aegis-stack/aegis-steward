@@ -18,6 +18,7 @@ from app.services.finance.models import (
 from app.services.finance.seeds.demo_household import (
     DEMO_ACCOUNTS,
     DEMO_SECURITIES,
+    DEMO_SHARES_HELD,
 )
 from app.services.finance.seeds.demo_plan import (  # noqa: F401
     _DEFAULT_MONTHS,
@@ -66,6 +67,8 @@ def _qif_bytes(entries: list[PlannedTransaction]) -> bytes:
         lines.append(f"P{entry.name}")
         if entry.memo:
             lines.append(f"M{entry.memo}")
+        if entry.category:  # as ``get_or_create_pfc_category`` names it
+            lines.append(f"L{entry.category.replace('_', ' ').title()}")
         lines.append("^")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
@@ -254,7 +257,7 @@ async def _write_investments(
         await service.upsert_security_price(
             security_id=security.id, price_date=anchor, close_price=price
         )
-        total_quantity_e8 = 0
+        total_quantity_e8 = DEMO_SHARES_HELD * _QUANTITY_SCALE
         for index, mark in enumerate(marks):
             buy_date = _day_in_month(mark, 16)
             if buy_date > anchor:

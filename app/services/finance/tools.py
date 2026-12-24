@@ -29,7 +29,6 @@ from app.services.finance.constants import UNCATEGORIZED_CATEGORY_NAMES
 # process that can run her (chat, MCP, the CLI's test turn) has them.
 from app.services.finance.domains.detection.analyst import report  # noqa: F401
 from app.services.finance.domains.investments import queries as investment_queries
-from app.services.finance.domains.ledger.cash_flow import month_review
 from app.services.finance.domains.ledger.queries.accounts import EVERYONE, accounts_page
 from app.services.finance.domains.ledger.queries.categories import (
     category_named,
@@ -40,9 +39,6 @@ from app.services.finance.domains.ledger.transactions import (
     transaction_tags,
 )
 from app.services.finance.schemas import agent_tools as shapes
-from app.services.finance.utils import (
-    current_date,
-)
 
 # Sized for years of a personal ledger (a few thousand rows/year); rows
 # land in the code-mode sandbox, not the model's context, so the cost of
@@ -53,55 +49,6 @@ _TRANSACTIONS_ROW_CAP = 5000
 # How far ahead accounts() reports scheduled flows: one full monthly
 # cycle with margin, so a mid-month plan sees next month's rent.
 _UPCOMING_WINDOW_DAYS = 35
-
-
-# What the monthly figures count, said with them (#294): two reviews a day
-# apart reported September as $13,635 and as $1,372, with no scope given.
-LEDGER_SCOPE = (
-    "Money in and out of every account tracked, all spending (bills "
-    "included); transfers between your own accounts and rows excluded "
-    "from reports are left out. Income is what is filed as income; a "
-    "refund nets against the category it is filed under; a credit filed "
-    "as nothing is in neither and counted apart as unfiled."
-)
-
-
-async def ledger(months: int = 12) -> shapes.LedgerMonths:
-    """Cash flow by month from the transaction ledger: the SHAPE of
-    spending. The rows are ``transactions`` (``since=`` alone is a window).
-
-    Args:
-        months: How many months back to include (1-24).
-
-    Returns 'scope' (what is counted - say it when you report a figure),
-    'months': a list, oldest first, of entries carrying 'month',
-    'income_cents', 'spend_cents', 'net_cents' and 'unfiled_cents'
-    (credits filed as nothing, in neither figure - name it when it is big
-    enough to change the picture; the current month is only so far), and
-    'month_to_date': 'through_day', and 'this_month' beside
-    'last_month_same_days' (each 'income', 'spending', 'unfiled', 'saved'
-    in cents). Compare a part-finished month with
-    'last_month_same_days', never with last month's whole total.
-    """
-    span = max(1, min(int(months), 24))
-    async with get_async_session() as session:
-        rows, so_far = await month_review(
-            session, owner_user_id=None, months=span, today=current_date()
-        )
-    return {
-        "scope": LEDGER_SCOPE,
-        "month_to_date": so_far.model_dump(),
-        "months": [
-            {
-                "month": row.month,
-                "income_cents": row.income,
-                "spend_cents": row.expense,
-                "net_cents": row.net,
-                "unfiled_cents": row.unfiled,
-            }
-            for row in rows
-        ],
-    }
 
 
 async def transaction_rows(
@@ -144,10 +91,16 @@ async def transaction_rows(
             # True for BOTH shapes of uncategorized: no category at
             # all, or the import catch-all bucket ("Uncategorized",
             # "Misc", ...). Filtering category is None alone misses
-            # the second shape - a model burned four runs on that.
-            "uncategorized": txn.category_id is None
-            or (category_names.get(txn.category_id) or "").lower()
-            in UNCATEGORIZED_CATEGORY_NAMES,
+            # the second shape - a model burned four runs on that. Not a
+            # transfer, a split or a row reports leave out.
+            "uncategorized": not (
+                txn.is_transfer or txn.is_split or txn.excluded_from_reports
+            )
+            and (
+                txn.category_id is None
+                or (category_names.get(txn.category_id) or "").lower()
+                in UNCATEGORIZED_CATEGORY_NAMES
+            ),
             "account": account_names.get(txn.account_id),
             "account_id": txn.account_id,  # what accounts() calls it
             # The label axis, orthogonal to category ("Business" on
@@ -312,7 +265,7 @@ async def transactions(
     accounts' ids from ``accounts`` (a brokerage's year is one call).
     Returns 'total' (how many match) and 'transactions' - id, date, payee,
     amount_cents, category, category_id, uncategorized (no category, or a
-    catch-all bucket), tags, account, memo, transfer, counts_as, pending,
+    catch-all bucket; never a transfer or a split row), tags, account, memo, transfer, counts_as, pending,
     bill_id - newest first, capped at ``limit``. 'summary' is what EVERY
     match adds up to, however few rows come back: spending (charges less
     credits), income, spending by payee, by category, by tag and by month
@@ -429,7 +382,7 @@ def _found(
     other: dict[str, int] = {}
     for row in rows:
         kind, cents = row["counts_as"] or "not counted", row["amount_cents"]
-        payee, category = row["payee"] or "(no payee)", row["category"] or "(none)"
+        payee, category = row["payee"] or "(no payee)", row["category"] or "Unfiled"
         if kind == "income":
             income += cents
             income_by_payee[payee] = income_by_payee.get(payee, 0) + cents
@@ -470,7 +423,6 @@ def _found(
 
 
 for name, func, description in (
-    ("ledger", ledger, "Cash flow by month: income, spending and net"),
     (
         "transactions",
         transactions,
@@ -491,6 +443,7 @@ for name, func, description in (
 from app.services.finance.ai_account_tools import accounts  # noqa: E402,F401
 from app.services.finance.ai_bill_tools import bill_candidates, bills  # noqa: E402,F401
 from app.services.finance.ai_budget_tools import budget  # noqa: E402,F401
+from app.services.finance.ai_ledger_tools import ledger  # noqa: E402,F401
 from app.services.finance.ai_write_tools import categories, tags  # noqa: E402,F401
 from app.services.finance.domains.ledger.cleanup import (  # noqa: E402,F401
     cleanup_candidates,

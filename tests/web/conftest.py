@@ -61,6 +61,17 @@ def _bind_session(app: FastAPI, async_db_session: AsyncSession) -> Generator[Non
     _SESSION.pop("current", None)
 
 
+@pytest.fixture
+def app_database(app: FastAPI, _bind_session: None) -> None:
+    """Every route on the app's own engine, a session per request.
+
+    For flows that cross routes injecting ``get_async_db`` and routes that
+    open ``get_async_session`` themselves: with the per-test session bound,
+    what one writes the other cannot see.
+    """
+    app.dependency_overrides.pop(get_async_db, None)
+
+
 HX = {"HX-Request": "true"}
 
 

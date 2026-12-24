@@ -30,7 +30,10 @@ from app.services.matters.service import PartyService
 from tests.web.dom import none, one, select, text
 
 # The charges are filed one at a time, on purpose.
-pytestmark = pytest.mark.queryspy(threshold=4)
+pytestmark = [
+    pytest.mark.queryspy(threshold=4),
+    pytest.mark.usefixtures("app_database"),
+]
 
 
 @dataclass(frozen=True)

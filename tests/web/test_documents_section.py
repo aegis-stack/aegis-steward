@@ -9,6 +9,8 @@ import pytest
 from app.core.pdf import pdf_bytes
 from tests.web.dom import asked, location, none, one, select, text, triggers
 
+pytestmark = pytest.mark.usefixtures("app_database")
+
 
 def _file(client: TestClient, title: str = "letter.pdf") -> int:
     answer = client.post(

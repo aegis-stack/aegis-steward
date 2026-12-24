@@ -19,6 +19,8 @@ from app.services.matters.reach import reach_lines
 from tests.web.dom import none, one, select, text
 from tests.web.test_contacts import _contact
 
+pytestmark = pytest.mark.usefixtures("app_database")
+
 
 class TestTheShape:
     def test_lines_are_label_and_value_pairs(self) -> None:

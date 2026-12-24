@@ -85,6 +85,9 @@ class AskedItem(TypedDict):
     status: str
     resolution: str | None
     document_id: int | None  # the paper that answers it
+    found: NotRequired[list[int]]  # papers on the case that would, to attach
+    on_file: NotRequired[str]  # what those cover, in words
+    known: NotRequired[str]  # income we know of, and whether it answers
 
 
 class RequestRow(TypedDict):
@@ -155,6 +158,12 @@ class Sender(TypedDict):
     name: str
 
 
+class FiledOn(TypedDict):
+    account_id: int
+    account: str
+    whose: str | None  # None = ours
+
+
 # Functional: its 'from' key is a Python keyword.
 ShelfRow = TypedDict(
     "ShelfRow",
@@ -167,6 +176,7 @@ ShelfRow = TypedDict(
         "document_date": str | None,
         "pages": int | None,
         "figures": dict[str, Any],
+        "accounts": list[FiledOn],
         "from": list[Sender],
     },
 )
@@ -185,12 +195,28 @@ class Asks(TypedDict):
     total: int  # on every letter; alternatives count once (``standing``)
 
 
+class TheirAccount(TypedDict):
+    account_id: int
+    account: str
+    statements: list[str]  # the titles of those on the case, newest first
+
+
+class Attachable(TypedDict):
+    """A ``document.evidence_link`` payload, its page and line filled in as it
+    is filed (``ledger_figures.cite``)."""
+
+    document_id: int
+    request_item_id: int
+
+
 class WholeMatter(TypedDict):
     matter: MatterRow
+    accounts: list[TheirAccount]  # "every account" of a demand is these
     asks: Asks
     requests: list[RequestRow]  # every letter, settled ones too
     documents: list[ShelfRow]
     facts: list[FactRow]
+    attach: list[Attachable]  # what attaches the papers ``found``
 
 
 class WebOffer(TypedDict):

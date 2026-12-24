@@ -20,7 +20,10 @@ from app.services.finance.schemas.agent_tools import (
 async def bills() -> Bills:
     """Every live bill and income stream. 'amount_cents' is ALWAYS a
     number: the figure the user declared, else the one measured from the
-    bill's own payments ('amount_is_declared' says which). 'account' and
+    bill's own payments ('amount_is_declared' says which);
+    'last_amount_cents' is its latest payment (the usual figure before the
+    first), so what a bill costs now, and 'went_up' is that well above the
+    usual. 'account' and
     'category' are as the Bills page shows them. The id is what a
     recurring.match proposal's 'stream_id' takes, and what a
     transaction's 'bill_id' names: a payment already the bill's is no
@@ -47,6 +50,8 @@ async def bills() -> Bills:
                 "direction": s.direction,
                 "frequency": s.frequency,
                 "amount_cents": s.amount,
+                "last_amount_cents": s.last_amount or s.amount,
+                "went_up": s.went_up,
                 "amount_is_declared": s.expected_amount is not None,
                 "account": accounts.get(s.account_id),
                 "account_id": s.account_id,

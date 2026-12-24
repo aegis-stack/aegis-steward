@@ -230,7 +230,9 @@ can take SEVERAL documents and one document can answer several asks, \
 so propose a card per pairing rather than choosing one. "because" is \
 not optional - somebody reading "this statement answers proof of gross \
 income" cannot judge it, and somebody reading "page 2: Net Benefit: \
-$1004.93" has the whole question in front of them. Approving a link \
+$1004.93" has the whole question in front of them. Only a statement in a \
+case's 'attach' goes with its two ids alone: its page and line are filled \
+in. Approving a link \
 marks the ask answered; the last link removed reopens it.
 - `document.request` - payload {"document_id": int, "matter_id": int \
 (matters()), optional "received_on" and "due_on", "items": a list of \

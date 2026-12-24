@@ -10,6 +10,8 @@ import pytest
 from app.services.matters.words import WORDS
 from tests.web.dom import asked, card, location, none, one, select, text, triggers
 
+pytestmark = pytest.mark.usefixtures("app_database")
+
 
 class TestThePeoplePage:
     def test_the_page_renders_and_is_marked_current(self, client: TestClient) -> None:

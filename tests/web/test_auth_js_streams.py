@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.web.node import EVENTS, run
+from tests.web.node import EVENTS, STORAGE, run
 
 AUTH_JS = Path("app/components/web_frontend/static/js/auth.js")
 REFRESH = "/api/v1/auth/refresh"
@@ -92,6 +92,7 @@ def test_a_session_past_renewing_signs_in_where_the_page_does() -> None:
 
 SIGN_IN_HARNESS = (
     EVENTS
+    + STORAGE
     + """
 const components = {}, calls = [];
 const stored = STORED;
@@ -101,10 +102,7 @@ global.document = {
   // The page's hidden ``next``: the server has already kept it on the site.
   querySelector: (sel) => (sel === 'input[name=next]' && NEXT ? { value: NEXT } : null),
 };
-global.sessionStorage = {
-  getItem: (k) => (k in stored ? stored[k] : null),
-  setItem: (k, v) => { stored[k] = v; },
-};
+global.sessionStorage = storage(stored);
 global.Alpine = { data: (name, make) => { components[name] = make; } };
 global.fetch = async (path) => { calls.push(path); return { ok: RENEWS, status: RENEWS ? 200 : 401 }; };
 require(%s);

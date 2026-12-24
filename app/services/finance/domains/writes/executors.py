@@ -28,6 +28,7 @@ from app.services.finance.domains.writes.registry import finance_type
 from app.services.insurance import changes as insurance
 from app.services.matters import changes as matters
 from app.services.matters import contacts, opening, timeline
+from app.services.matters.ledger_figures import cite
 
 register(
     finance_type(
@@ -386,6 +387,7 @@ register(
         payload_model=reading.EvidencePayload,
         execute=reading.evidence_execute,
         describe=reading.evidence_describe,
+        complete=cite,
     )
 )
 register(

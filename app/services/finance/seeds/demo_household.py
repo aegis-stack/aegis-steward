@@ -42,8 +42,10 @@ DEMO_ACCOUNTS: tuple[DemoAccountSpec, ...] = (
         classification="asset",
         # Where the monthly surplus goes. Savings growing while checking
         # stays thin is both realistic and the only way net worth trends
-        # up without hiding the month-to-month squeeze.
-        opening_balance=40_000,
+        # up without hiding the month-to-month squeeze. Put by before the
+        # window, as the brokerage is (``DEMO_SHARES_HELD``): beside the
+        # house and its mortgage, hundreds of dollars drew no bar at all.
+        opening_balance=6_450_000,
     ),
     DemoAccountSpec(
         key="card",
@@ -80,6 +82,8 @@ DEMO_SECURITIES: tuple[tuple[str, str, int], ...] = (
     ("VXUS", "Vanguard Total International Stock ETF", 6_488),
     ("BND", "Vanguard Total Bond Market ETF", 7_326),
 )
+# Of each, bought before the window the monthly buys are in.
+DEMO_SHARES_HELD = 500
 
 # Two earners on two rhythms. One salary on one cadence lands every
 # paycheck on the same two days of the month, which is neither what a
@@ -152,7 +156,7 @@ _ONE_OFFS: tuple[tuple[int, int, str, str, int, str], ...] = (
 # and No payee have something in them. Card-side, because recent checking
 # rows travel through the QIF import path and would be normalised there.
 _UNCATEGORIZED: tuple[tuple[int, int, str, int], ...] = (
-    (0, 1, "PAYPAL *UNKNOWN 88213", -4_250),
+    (0, 1, "PAYPAL *UNKNOWN 88213", -4_500),
     (0, 4, "VENMO *J OKAFOR", -6_000),
     (1, 22, "ZELLE *SENT 0921", -12_000),
 )

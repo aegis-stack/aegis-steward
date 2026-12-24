@@ -78,16 +78,10 @@ def forget_matter(matter_id: int) -> None:
 def account_held_by(party_id: int, name: str, posted: list[tuple[date, int]]) -> int:
     """An account in somebody's name, with a register that says something.
 
-    Written to the app-owned engine rather than through /accounts/new,
-    because the two are different DATABASES in a web test: finance
-    routes take the per-test session through ``get_async_db``, matters
-    routes open their own against the app-owned engine, and the answer
-    sheet reads the second. An account created through the dialog is
-    invisible to the page under test.
-
-    The dialog would not do it anyway: it writes a STATED balance
-    (``current_balance``), and what the county asks for is a balance on
-    a DATE, which only posted rows carry.
+    Written to the app-owned engine, which the page under test reads
+    (``app_database``), rather than through /accounts/new: the dialog
+    writes a STATED balance (``current_balance``), and what the county
+    asks for is a balance on a DATE, which only posted rows carry.
     """
     ids: dict[str, int] = {}
 

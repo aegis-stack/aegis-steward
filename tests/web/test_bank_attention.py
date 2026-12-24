@@ -411,13 +411,15 @@ class TestReconnecting:
         assert select(dialog.text, 'a[target="_blank"]') == []
 
 
-def test_the_banner_sits_in_the_top_bar_rather_than_pushing_the_page_down(
+def test_the_top_bar_is_the_banners_and_on_a_wide_screen_only_while_it_shows(
     client: TestClient,
 ) -> None:
-    """It loads after the page has drawn, so a banner in the flow moved
-    everything under the reader's pointer down a line. The bar across the
-    top stands empty on a wide screen, so it lands there."""
-    one(
-        client.get("/").text,
-        f'[data-top-strip] [data-attention-slot] [hx-get="{ATTENTION}"]',
+    """A phone's bar holds the menu button and always stands; a wide screen's
+    holds nothing else, and empty it cost every page 56px (2026-12-24)."""
+    html = client.get("/").text
+    one(html, f'[data-top-strip] [data-attention-slot] [hx-get="{ATTENTION}"]')
+    strip = str(one(html, "[data-top-strip]").get("class")).split()
+    assert "md:hidden" in strip
+    assert any(
+        c.startswith("md:has-[[data-attention]") and c.endswith(":flex") for c in strip
     )

@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from pydantic import BaseModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 from starlette.responses import Response
 
@@ -26,6 +27,7 @@ from app.components.web_frontend.rendering import (
 )
 from app.core.db import get_async_session
 from app.services.finance.deps import get_owner_user_id
+from app.services.matters.deps import get_matter_service
 from app.services.matters.facts import FactService, drawn, one_line, place_book
 from app.services.matters.matters import MatterService
 from app.services.matters.service import (
@@ -61,17 +63,18 @@ def _cents(amount: str) -> int | None:
     return cents
 
 
-async def _subjects(db: AsyncSession, matter_id: int | None) -> list[dict[str, Any]]:
+async def _subjects(
+    matters: MatterService, matter_id: int | None
+) -> list[dict[str, Any]]:
     """Who a fact on this matter can be about: everyone in the case,
     then everybody else. A fact is about a PERSON - it is their money -
     so the case's own people lead."""
-    matters = MatterService(db)
     inside = (
         [party.id for _, party in await matters.participants(matter_id)]
         if matter_id
         else []
     )
-    parties = await PartyService(db).find()
+    parties = await PartyService(matters.db).find()
     ranked = sorted(parties, key=lambda p: (p.id not in inside, p.sort_name or p.name))
     return [{"id": p.id, "name": p.name} for p in ranked]
 
@@ -86,7 +89,7 @@ async def facts_for(db: AsyncSession, matter_id: int) -> list[dict[str, Any]]:
 
 async def _form(
     request: Request,
-    db: AsyncSession,
+    matters: MatterService,
     matter_id: int | None,
     status_code: int = 200,
     errors: list[str] | None = None,
@@ -97,11 +100,11 @@ async def _form(
     from app.services.matters.service import matter_tag
 
     filed, _ = (
-        await DocumentService(db).list_documents(tag=matter_tag(matter_id))
+        await DocumentService(matters.db).list_documents(tag=matter_tag(matter_id))
         if matter_id
         else ([], 0)
     )
-    book = await place_book(db)
+    book = await place_book(matters.db)
     return dialog(
         request,
         "partials/matters/fact.html",
@@ -114,7 +117,7 @@ async def _form(
             else f"/accounts/{account_id}/facts/new"
         ),
         path=SECTION.path,
-        subjects=await _subjects(db, matter_id),
+        subjects=await _subjects(matters, matter_id),
         attributes=FACT_ATTRIBUTES,
         periods=FACT_PERIODS,
         provenances=FACT_PROVENANCE,
@@ -130,88 +133,103 @@ async def _form(
 
 
 @router.get("/{matter_id:int}/facts/new", include_in_schema=False)
-async def new_fact(request: Request, matter_id: int) -> Response:
-    async with get_async_session() as db:
-        if await MatterService(db).get(matter_id) is None:
-            raise HTTPException(status_code=404)
-        return await _form(request, db, matter_id)
+async def new_fact(
+    request: Request,
+    matter_id: int,
+    matters: MatterService = Depends(get_matter_service),
+) -> Response:
+    or_404(await matters.get(matter_id))
+    return await _form(request, matters, matter_id)
+
+
+class FactForm(BaseModel):
+    """The dialog as posted: one claim, with where it came from."""
+
+    subject_party_id: str = ""
+    new_subject: str = ""
+    attribute: str = "gross_income"
+    label: str = ""
+    amount: str = ""
+    period: str = "month"
+    text_value: str = ""
+    as_of: str = ""
+    provenance: str = "stated"
+    document_id: str = ""
+    source_party_id: str = ""
+    new_place: str = ""
+    page: str = ""
+    source_note: str = ""
+    source_url: str = ""
+    verified: str = ""
+
+
+async def _record(
+    request: Request,
+    matters: MatterService,
+    form: FactForm,
+    owner_user_id: int | None,
+    *,
+    matter_id: int | None,
+    account_id: int | None = None,
+    back: str,
+) -> Response:
+    """``form`` recorded and the page at ``back`` shown, or the dialog
+    again with what is wrong."""
+    db = matters.db
+    try:
+        whose = await party_or_new(
+            db, form.subject_party_id, form.new_subject, owner_user_id=owner_user_id
+        )
+        if not whose:
+            raise ValueError("Say who the fact is about.")
+        await FactService(db).record(
+            subject_party_id=whose,
+            matter_id=matter_id,
+            account_id=account_id,
+            attribute=form.attribute,
+            label=form.label,
+            value_cents=_cents(form.amount),
+            period=form.period,
+            text_value=form.text_value,
+            as_of=parse_date(form.as_of),
+            provenance=form.provenance,
+            document_id=int(form.document_id) if form.document_id else None,
+            source_party_id=await party_or_new(
+                db,
+                form.source_party_id,
+                form.new_place,
+                kind="organization",
+                owner_user_id=owner_user_id,
+            ),
+            page=int(form.page) if form.page else None,
+            source_note=form.source_note,
+            source_url=form.source_url,
+            verified=bool(form.verified),
+            owner_user_id=owner_user_id,
+        )
+    except ValueError as exc:
+        typed = form.model_dump(exclude={"new_subject", "new_place", "verified"})
+        return await _form(
+            request, matters, matter_id, 422, [str(exc)], account_id, **typed
+        )
+    await db.commit()
+    return dialog_done(back, "Recorded")
 
 
 @router.post("/{matter_id:int}/facts/new", include_in_schema=False)
 async def record_fact(
     request: Request,
     matter_id: int,
-    subject_party_id: Annotated[str, Form()] = "",
-    new_subject: Annotated[str, Form()] = "",
-    attribute: Annotated[str, Form()] = "gross_income",
-    label: Annotated[str, Form()] = "",
-    amount: Annotated[str, Form()] = "",
-    period: Annotated[str, Form()] = "month",
-    text_value: Annotated[str, Form()] = "",
-    as_of: Annotated[str, Form()] = "",
-    provenance: Annotated[str, Form()] = "stated",
-    document_id: Annotated[str, Form()] = "",
-    source_party_id: Annotated[str, Form()] = "",
-    new_place: Annotated[str, Form()] = "",
-    page: Annotated[str, Form()] = "",
-    source_note: Annotated[str, Form()] = "",
-    source_url: Annotated[str, Form()] = "",
-    verified: Annotated[str, Form()] = "",
+    form: Annotated[FactForm, Form()],
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """One claim, with where it came from."""
-    typed = {
-        "subject_party_id": subject_party_id,
-        "attribute": attribute,
-        "label": label,
-        "amount": amount,
-        "period": period,
-        "text_value": text_value,
-        "as_of": as_of,
-        "provenance": provenance,
-        "document_id": document_id,
-        "source_party_id": source_party_id,
-        "page": page,
-        "source_note": source_note,
-        "source_url": source_url,
-    }
-    async with get_async_session() as db:
-        if await MatterService(db).get(matter_id) is None:
-            raise HTTPException(status_code=404)
-        try:
-            whose = await party_or_new(
-                db, subject_party_id, new_subject, owner_user_id=owner_user_id
-            )
-            if not whose:
-                raise ValueError("Say who the fact is about.")
-            await FactService(db).record(
-                subject_party_id=whose,
-                matter_id=matter_id,
-                attribute=attribute,
-                label=label,
-                value_cents=_cents(amount),
-                period=period,
-                text_value=text_value,
-                as_of=parse_date(as_of),
-                provenance=provenance,
-                document_id=int(document_id) if document_id else None,
-                source_party_id=await party_or_new(
-                    db,
-                    source_party_id,
-                    new_place,
-                    kind="organization",
-                    owner_user_id=owner_user_id,
-                ),
-                page=int(page) if page else None,
-                source_note=source_note,
-                source_url=source_url,
-                verified=bool(verified),
-                owner_user_id=owner_user_id,
-            )
-        except ValueError as exc:
-            return await _form(request, db, matter_id, 422, [str(exc)], **typed)
-        await db.commit()
-    return dialog_done(f"{SECTION.path}/{matter_id}/facts", "Recorded")
+    or_404(await matters.get(matter_id))
+    back = f"{SECTION.path}/{matter_id}/facts"
+    return await _record(
+        request, matters, form, owner_user_id, matter_id=matter_id, back=back
+    )
 
 
 @router.post(FACT + "/verify", include_in_schema=False)
@@ -269,19 +287,19 @@ async def forget(request: Request, fact_id: int) -> Response:
 accounts = APIRouter(prefix="/accounts")
 
 
-async def _account_subject(db: AsyncSession, account_id: int) -> tuple[int, int | None]:
+async def _account_subject(
+    matters: MatterService, account_id: int
+) -> tuple[int, int | None]:
     """The party whose account this is, and the open case they are the
     subject of - so a figure recorded here lands where it is asked for."""
     from app.services.finance.service import FinanceAccount, FinanceSubject
-    from app.services.matters.matters import MatterService
 
-    account = await db.get(FinanceAccount, account_id)
+    account = await matters.db.get(FinanceAccount, account_id)
     if account is None or not account.subject_id:
         raise HTTPException(status_code=404)
-    subject = await db.get(FinanceSubject, account.subject_id)
+    subject = await matters.db.get(FinanceSubject, account.subject_id)
     if subject is None or not subject.party_id:
         raise HTTPException(status_code=404)
-    matters = MatterService(db)
     for matter in await matters.find(status="open"):
         for link, party in await matters.participants(matter.id):
             if party.id == subject.party_id and link.role == "subject":
@@ -290,98 +308,37 @@ async def _account_subject(db: AsyncSession, account_id: int) -> tuple[int, int 
 
 
 @accounts.get("/{account_id:int}/facts/new", include_in_schema=False)
-async def new_account_fact(request: Request, account_id: int) -> Response:
-    async with get_async_session() as db:
-        party_id, matter_id = await _account_subject(db, account_id)
-        return await _form(
-            request,
-            db,
-            matter_id,
-            account_id=account_id,
-            subject_party_id=str(party_id),
-        )
+async def new_account_fact(
+    request: Request,
+    account_id: int,
+    matters: MatterService = Depends(get_matter_service),
+) -> Response:
+    party_id, matter_id = await _account_subject(matters, account_id)
+    return await _form(
+        request,
+        matters,
+        matter_id,
+        account_id=account_id,
+        subject_party_id=str(party_id),
+    )
 
 
 @accounts.post("/{account_id:int}/facts/new", include_in_schema=False)
 async def record_account_fact(
     request: Request,
     account_id: int,
-    subject_party_id: Annotated[str, Form()] = "",
-    new_subject: Annotated[str, Form()] = "",
-    attribute: Annotated[str, Form()] = "gross_income",
-    label: Annotated[str, Form()] = "",
-    amount: Annotated[str, Form()] = "",
-    period: Annotated[str, Form()] = "month",
-    text_value: Annotated[str, Form()] = "",
-    as_of: Annotated[str, Form()] = "",
-    provenance: Annotated[str, Form()] = "stated",
-    document_id: Annotated[str, Form()] = "",
-    source_party_id: Annotated[str, Form()] = "",
-    new_place: Annotated[str, Form()] = "",
-    page: Annotated[str, Form()] = "",
-    source_note: Annotated[str, Form()] = "",
-    source_url: Annotated[str, Form()] = "",
-    verified: Annotated[str, Form()] = "",
+    form: Annotated[FactForm, Form()],
     owner_user_id: int | None = Depends(get_owner_user_id),
+    matters: MatterService = Depends(get_matter_service),
 ) -> Response:
     """A fact recorded from the account it is about."""
-    typed = {
-        "subject_party_id": subject_party_id,
-        "attribute": attribute,
-        "label": label,
-        "amount": amount,
-        "period": period,
-        "text_value": text_value,
-        "as_of": as_of,
-        "provenance": provenance,
-        "document_id": document_id,
-        "source_party_id": source_party_id,
-        "page": page,
-        "source_note": source_note,
-        "source_url": source_url,
-    }
-    async with get_async_session() as db:
-        _party_id, matter_id = await _account_subject(db, account_id)
-        try:
-            whose = await party_or_new(
-                db, subject_party_id, new_subject, owner_user_id=owner_user_id
-            )
-            if not whose:
-                raise ValueError("Say who the fact is about.")
-            await FactService(db).record(
-                subject_party_id=whose,
-                matter_id=matter_id,
-                account_id=account_id,
-                attribute=attribute,
-                label=label,
-                value_cents=_cents(amount),
-                period=period,
-                text_value=text_value,
-                as_of=parse_date(as_of),
-                provenance=provenance,
-                document_id=int(document_id) if document_id else None,
-                page=int(page) if page else None,
-                source_party_id=await party_or_new(
-                    db,
-                    source_party_id,
-                    new_place,
-                    kind="organization",
-                    owner_user_id=owner_user_id,
-                ),
-                source_url=source_url,
-                source_note=source_note,
-                verified=bool(verified),
-                owner_user_id=owner_user_id,
-            )
-        except ValueError as exc:
-            return await _form(
-                request,
-                db,
-                matter_id,
-                422,
-                [str(exc)],
-                account_id=account_id,
-                **typed,
-            )
-        await db.commit()
-    return dialog_done(f"/accounts/{account_id}/overview", "Recorded")
+    _party_id, matter_id = await _account_subject(matters, account_id)
+    return await _record(
+        request,
+        matters,
+        form,
+        owner_user_id,
+        matter_id=matter_id,
+        account_id=account_id,
+        back=f"/accounts/{account_id}/overview",
+    )

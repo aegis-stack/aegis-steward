@@ -40,6 +40,12 @@
 </div>
 {% endmacro %}
 
+{% macro due_line(asked) -%}
+{#- When it is due, and whether that has passed. -#}
+{%- if asked["due_on"] %}Due {{ asked["due_on"]|short_date }}{% else %}No deadline{% endif %}
+{%- if asked["overdue"] %} {{ dot("error", "Overdue") }}{% endif -%}
+{%- endmacro %}
+
 {% macro request_card(asked, path) %}
 {#- A request still open is drawn open; a settled one folds to its one
     line (issue 582), because five letters drawn whole buried the one
@@ -50,8 +56,7 @@
     <summary class="list-none cursor-pointer flex flex-wrap items-baseline justify-between gap-3">
       <span class="text-sm text-aegis-text inline-flex items-baseline gap-2">
         {{ icon("chevron-narrow", "w-3 h-3 text-aegis-muted -rotate-90 group-open/request:rotate-0 transition", 2) }}
-        {%- if asked.due_on %}Due {{ asked.due_on|short_date }}{% else %}No deadline{% endif %}
-        {%- if asked.overdue %} {{ dot("error", "Overdue") }}{% endif %}
+        {{- due_line(asked) }}
       </span>
       <span class="micro-label text-aegis-muted flex items-center gap-3">
         <span data-standing>{{ asked.settled }} of {{ asked.total }}</span>
@@ -87,6 +92,19 @@
 {% endmacro %}
 
 
+{# How far one step is (the ``status`` that speaks for it): its number
+   until it is settled, a tick once answered, a dash where nothing was to
+   be found. ``fresh``: it settled while it was up, so the mark lands. #}
+{% macro step_node(status, number, classes="", fresh=False) %}
+{% set mark = {"needed": "open", "satisfied": "done"}.get(status, "not-asked") %}
+<span data-node="{{ mark }}" {% if fresh %}data-lands{% endif %}
+      class="{{ classes }} shrink-0 w-6 h-6 rounded-full border flex items-center justify-center text-xxs font-semibold
+             {{ "border-aegis-teal bg-aegis-teal/10 text-aegis-teal" if mark == "done" else "border-aegis-border text-aegis-muted" }}">
+  {{- {"done": "✓", "not-asked": "–"}.get(mark, number) -}}
+</span>
+{% endmacro %}
+
+
 {# One step: what kind of work it is, what would close it, and - open -
    what is attached and what can be done about it. Alternatives arrive
    as ONE step carrying its options, because the county wants any one of
@@ -104,11 +122,7 @@
   {% if not last %}
   <span aria-hidden="true" class="absolute left-[11px] top-7 bottom-0 w-px bg-aegis-border"></span>
   {% endif %}
-  <span data-node="{{ "done" if step.settled else "open" }}"
-        class="absolute left-0 top-1 w-6 h-6 rounded-full border flex items-center justify-center text-xxs font-semibold
-               {{ "border-aegis-teal bg-aegis-teal/10 text-aegis-teal" if step.settled else "border-aegis-border text-aegis-muted" }}">
-    {%- if step.settled %}✓{% else %}{{ number }}{% endif -%}
-  </span>
+  {{ step_node(step.told.status, number, "absolute left-0 top-1") }}
 
   <details class="group/step">
     <summary class="list-none cursor-pointer flex items-start justify-between gap-3 rounded-md -mx-2 px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-aegis-teal">
@@ -164,7 +178,7 @@
 </div>
 {% endmacro %}
 
-{# What we can say about the subject, and how we know.
+{# What we know about the subject, and how.
 
    The provenance is not a footnote: the same figure means different
    things depending on whether it came from a deposit, a statement or a

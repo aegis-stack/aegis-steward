@@ -160,6 +160,23 @@ class TestTheCase:
         )
 
     @pytest.mark.asyncio
+    async def test_only_the_payments_nobody_can_place_want_a_category(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        """Asked what was uncategorized, she listed the mortgage and the
+        water bill: the newest month's bills had none (2026-12-23)."""
+        from app.services.finance.seeds.demo_household import _UNCATEGORIZED
+        from app.services.finance.service import FinanceService
+
+        await _seeded(async_db_session)
+
+        bare, _ = await FinanceService(async_db_session).uncategorized_transactions(
+            owner_user_id=OWNER, limit=None
+        )
+        assert bare
+        assert {t.name for t in bare} <= {name for _, _, name, _ in _UNCATEGORIZED}
+
+    @pytest.mark.asyncio
     async def test_his_income_is_said_from_the_deposits(
         self, async_db_session: AsyncSession
     ) -> None:

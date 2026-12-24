@@ -25,7 +25,7 @@ from app.services.ai.models import (
     ConversationMessage,
     MessageRole,
 )
-from tests.web.dom import one, select, text, triggers
+from tests.web.dom import none, one, select, text, triggers
 from tests.web.overseer import AI, VIEWER, sign_in, status_with
 
 # An agent is a saved row: its drawer needs an AI persistence backend.
@@ -112,21 +112,18 @@ def test_the_section_opens_on_the_latest_conversation(client: TestClient) -> Non
     assert one(html, "#chat-conversation").get("value") == "c1"
 
 
-def test_cards_waiting_for_approval_sit_beside_the_thread(
+def test_cards_waiting_for_approval_open_in_the_side_drawer(
     client: TestClient,
 ) -> None:
-    """On the stacks that ship the change queue, the surface carries the
-    review list, fetched each time it is opened, and while open, again on
-    every decision (``changes.RESOLVED``)."""
-    found = select(_chat_page(client), "[data-approvals] [hx-get]")
+    """On the stacks that ship the change queue, the header's button opens
+    the review list in the drawer; over the thread it took a line of every
+    visit (2026-12-24)."""
+    html = _chat_page(client)
+    found = select(html, "#app-content header [data-approvals]")
     expected = ["/partials/changes"] if chat_surface.CARDS else []
     assert [e.get("hx-get") for e in found] == expected
-    if chat_surface.CARDS:
-        triggers = [t.strip() for t in found[0].get("hx-trigger").split(", ")]
-        assert triggers == [
-            "toggle[target.open] from:closest details",
-            f"{chat_surface.CARDS.RESOLVED}[this.closest('details').open] from:body",
-        ]
+    assert [e.get("hx-target") for e in found] == ["#drawer-body"] * len(expected)
+    none(html, "#chat [data-approvals]")
 
 
 def test_the_assistant_is_the_agent_by_name(client: TestClient) -> None:
